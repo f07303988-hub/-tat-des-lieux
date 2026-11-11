@@ -483,11 +483,11 @@
       </div>
       <div class="help-block">
         <h3>8. Terminer un état des lieux</h3>
-        <p>Appuyez sur <b>Terminer</b> pour enregistrer. <b>Exporter / imprimer</b> ouvre un aperçu dans l'appli avec un bouton « ✕ Fermer » pour revenir, et un bouton « Imprimer / PDF ». <b>Partager</b> ouvre le menu de partage de l'appareil (Mail, Messages, AirDrop, Fichiers, WhatsApp...) avec le document complet et un résumé.</p>
+        <p>La saisie est enregistrée automatiquement au fur et à mesure (l'heure du dernier enregistrement s'affiche sous le titre) : si l'application se ferme en cours de route, le dossier se retrouve dans la liste. Appuyez sur <b>Terminer</b> quand vous avez fini. <b>Exporter / imprimer</b> ouvre un aperçu dans l'appli avec un bouton « ✕ Fermer » pour revenir, et un bouton « Imprimer / PDF ». <b>Partager</b> ouvre le menu de partage de l'appareil (Mail, Messages, AirDrop, Fichiers, WhatsApp...) avec le document complet et un résumé.</p>
       </div>
       <div class="help-block">
         <h3>9. Retrouver un état des lieux</h3>
-        <p>Sur l'écran d'accueil, utilisez la barre de recherche (par nom, objet, numéro EDL ou date) ou les filtres (Tous / Entrée à faire / Sortie à faire / Avec points signalés) pour retrouver un dossier. Appuyez sur une fiche pour la rouvrir, ou sur ✕ pour la supprimer.</p>
+        <p>Sur l'écran d'accueil, utilisez la barre de recherche (par nom, objet, numéro EDL ou date) ou les filtres (Tous / Entrée à faire / Sortie à faire / Avec points signalés) pour retrouver un dossier. Appuyez sur une fiche pour la rouvrir, ou sur ✕ pour la supprimer. La suppression d'un dossier contenant un document clôturé et signé demande le code administrateur.</p>
       </div>
       <div class="help-block">
         <h3>10. Gérer plusieurs salles</h3>
@@ -499,7 +499,7 @@
       </div>
       <div class="help-block">
         <h3>12. Sauvegarder vos données</h3>
-        <p>Un message en haut de l'écran d'accueil indique depuis combien de temps vous n'avez pas sauvegardé (il passe en rouge après 14 jours, et une alerte s'affiche s'il n'y a jamais eu de sauvegarde ou que ça date de plus d'un mois). Appuyez directement sur ce message, ou sur « Sauvegarder toutes les données » plus bas, pour télécharger un fichier de secours (toutes les salles y compris) — 🔒 les sauvegardes sont désormais chiffrées, sans code supplémentaire à retenir : elles utilisent votre code utilisateur du moment. Une ancienne sauvegarde reste liée au code qui était actif quand elle a été créée, même si vous en changez ensuite. En cas de problème sur le téléphone, utilisez « Restaurer une sauvegarde » et indiquez le code correspondant à ce fichier pour tout récupérer.</p>
+        <p>Un message en haut de l'écran d'accueil indique depuis combien de temps vous n'avez pas sauvegardé (il passe en rouge après 14 jours, et une alerte s'affiche s'il n'y a jamais eu de sauvegarde ou que ça date de plus d'un mois). Appuyez directement sur ce message, ou sur « Sauvegarder toutes les données » plus bas, pour télécharger un fichier de secours (toutes les salles y compris) — 🔒 les sauvegardes sont désormais chiffrées, sans code supplémentaire à retenir : elles utilisent votre code utilisateur du moment. Une ancienne sauvegarde reste liée au code qui était actif quand elle a été créée, même si vous en changez ensuite. En cas de problème sur le téléphone, utilisez « Restaurer une sauvegarde » et indiquez le code correspondant à ce fichier pour tout récupérer. Un dossier déjà présent sur l'appareil dans une version plus récente n'est jamais remplacé sans que l'application vous le demande.</p>
       </div>
       <div class="help-block" id="helpResaBlock" style="display:none;">
         <h3>13. Ouvrir depuis une réservation</h3>
@@ -846,7 +846,7 @@ function showAlert(message){
   });
 }
 
-function showPrompt(message, defaultValue){
+function showPrompt(message, defaultValue, secret){
   return new Promise((resolve)=>{
     const overlay = document.getElementById('appModalOverlay');
     const actions = overlay.querySelector('.app-modal-actions');
@@ -855,6 +855,8 @@ function showPrompt(message, defaultValue){
     const input = document.getElementById('appModalInput');
     input.classList.remove('hidden');
     input.value = defaultValue || '';
+    input.type = secret ? 'password' : 'text';
+    if(secret){ input.inputMode = 'numeric'; input.autocomplete = 'off'; } else { input.removeAttribute('inputmode'); }
     overlay.classList.remove('hidden');
     setTimeout(()=>{ input.focus(); input.select(); }, 50);
     const okBtn = document.getElementById('appModalOkBtn');
@@ -862,6 +864,7 @@ function showPrompt(message, defaultValue){
     function cleanup(result){
       overlay.classList.add('hidden');
       input.classList.add('hidden');
+      input.type = 'text';
       okBtn.removeEventListener('click', onOk);
       cancelBtn.removeEventListener('click', onCancel);
       input.removeEventListener('keydown', onKeydown);
@@ -1057,6 +1060,8 @@ function renderSallesScreen(){
       const nb = index.filter(m=>m.salleId===btn.dataset.salleDel).length;
       const ok = await showConfirm(`Supprimer la salle « ${s ? s.name : ''} » ?\n\n${nb} état${nb>1?'s':''} des lieux enregistré${nb>1?'s':''} pour cette salle ${nb>1?'seront':'sera'} définitivement supprimé${nb>1?'s':''}. Cette action est irréversible.`);
       if(!ok) return;
+      const aDesClotures = index.some(m=>m.salleId===btn.dataset.salleDel && (m.entreeDone || m.sortieDone));
+      if(aDesClotures && !(await askAdminCode('Suppression d\'une salle contenant des états des lieux clôturés et signés.'))) return;
       await deleteSalle(btn.dataset.salleDel);
       renderSallesScreen();
       showToast('Salle supprimée');
@@ -1124,9 +1129,38 @@ async function loadAdminPin(){
     adminPin = (typeof v === 'string' && /^\d{4}$/.test(v)) ? v : '0000';
   }catch(e){ adminPin = '0000'; }
 }
+// Demande le code administrateur pour une action sensible (suppression d'un document signé).
+// Tant que le code d'origine (0000) n'a pas été remplacé, l'action est refusée.
+const DEFAULT_ADMIN_PIN = '0000';
+async function askAdminCode(reason){
+  if(adminPin === DEFAULT_ADMIN_PIN){
+    await showAlert(reason + "\n\nLe code administrateur n'a pas encore été personnalisé. Ouvrez d'abord Configuration (⚙) pour le définir, puis recommencez.");
+    return false;
+  }
+  const v = await showPrompt(reason + '\n\nCode administrateur (4 chiffres) :', '', true);
+  if(v === null) return false;
+  if(v.trim() === adminPin) return true;
+  await showAlert('Code administrateur incorrect.');
+  return false;
+}
+// Fait choisir un nouveau code (saisi deux fois). Renvoie null si annulé.
+async function chooseNewCode(digits, intro, forbidden, cancellable){
+  const re = new RegExp('^\\d{' + digits + '}$');
+  for(;;){
+    const a = await showPrompt(intro + '\n\nNouveau code (' + digits + ' chiffres) :', '', true);
+    if(a === null){ if(cancellable) return null; continue; }
+    if(!re.test(a.trim())){ await showAlert('Le code doit contenir exactement ' + digits + ' chiffres.'); continue; }
+    if(a.trim() === forbidden){ await showAlert('Choisissez un code différent du code d\'origine (' + forbidden + ').'); continue; }
+    const b = await showPrompt('Saisissez ce code une seconde fois pour confirmer :', '', true);
+    if(b === null){ if(cancellable) return null; continue; }
+    if(b.trim() !== a.trim()){ await showAlert('Les deux saisies sont différentes. Recommencez.'); continue; }
+    return a.trim();
+  }
+}
 async function saveAdminPin(newPin){
   adminPin = newPin;
   try{ await idbPut('meta', newPin, 'adminPin'); }catch(e){}
+  try{ return (await idbGet('meta', 'adminPin')) === newPin; }catch(e){ return false; }
 }
 
 // --- Numéro d'état des lieux (EDL-AAAA-NNNN), séquentiel sur cet appareil ---
@@ -1464,6 +1498,7 @@ function lockAppNow(){
   // fermeture complète de l'application (redémarrage du contexte JS) l'efface
   // réellement, en réinitialisant encKey à null.
   isLocked = true;
+  autosaveNow();   // la saisie en cours est enregistrée avant de cacher l'écran
   if(inactivityTimer){ clearTimeout(inactivityTimer); inactivityTimer = null; }
   if(warningTimer){ clearTimeout(warningTimer); warningTimer = null; }
   hideAutoLockWarning();
@@ -1879,11 +1914,56 @@ async function migrateFromLocalStorageIfNeeded(){
   if(newIndex.length) showToast('Données migrées vers un stockage plus performant');
 }
 
-function ensurePhaseShape(p){
+// --- Configuration figée avec chaque document clôturé ---
+// Un document signé doit rester tel qu'il a été signé, même si la configuration de la
+// salle (pièces, matériel) est modifiée ensuite. Au moment de la clôture, la liste des
+// pièces et du matériel est donc enregistrée DANS le document (champ « cfg ») ; l'export
+// d'un document clôturé s'appuie sur elle, jamais sur la configuration du moment.
+function currentLayout(){
+  return {
+    rooms: roomsConfig.map(rm=>({ key: rm.key, label: rm.label })),
+    materiel: MATERIEL.slice(),
+    vaisselle: VAISSELLE_ITEMS.slice()
+  };
+}
+// Documents clôturés avant cette protection : on reconstitue la liste d'après ce que le
+// document contient réellement (pièces et articles enregistrés dedans).
+function layoutFromPhaseData(p){
+  const known = {};
+  DEFAULT_ROOMS_CONFIG.forEach(rm=>{ known[rm.key] = rm.label; });
+  const keys = Object.keys(p.etats || {});
+  const rooms = [];
+  roomsConfig.forEach(rm=>{ if(keys.includes(rm.key)) rooms.push({ key: rm.key, label: rm.label }); });
+  keys.forEach(k=>{ if(!rooms.some(r=>r.key===k)) rooms.push({ key: k, label: known[k] || 'Pièce retirée de la configuration' }); });
+  const defVaisselle = DEFAULT_MATERIEL_CONFIG.filter(m=>m.category==='Vaisselle').map(m=>m.name);
+  return { rooms, materiel: Object.keys(p.materiel || {}), vaisselle: Array.from(new Set(VAISSELLE_ITEMS.concat(defVaisselle))) };
+}
+function hasLayout(p){
+  return !!(p && p.cfg && Array.isArray(p.cfg.rooms) && Array.isArray(p.cfg.materiel) && Array.isArray(p.cfg.vaisselle));
+}
+function phaseLayout(p){
+  if(p && p.locked) return hasLayout(p) ? p.cfg : layoutFromPhaseData(p);
+  return currentLayout();
+}
+function layoutDiffersFromCurrent(p){
+  if(!hasLayout(p)) return false;
+  const cur = currentLayout();
+  return JSON.stringify(p.cfg.rooms) !== JSON.stringify(cur.rooms) || JSON.stringify(p.cfg.materiel) !== JSON.stringify(cur.materiel);
+}
+
+// fill = false pour un dossier d'une AUTRE salle que la salle active (sauvegarde, restauration) :
+// on ne lui ajoute pas les pièces ni le matériel de la salle active.
+function ensurePhaseShape(p, fill){
   if(!p.etats) p.etats = {};
   if(!p.photos) p.photos = {};
   if(!p.fenetres) p.fenetres = {};
   if(!p.materiel) p.materiel = {};
+  if(fill !== false){
+    // À faire AVANT d'ajouter ci-dessous les pièces/articles de la configuration actuelle.
+    if(p.locked && !hasLayout(p)) p.cfg = layoutFromPhaseData(p);
+    if(Array.isArray(p.history)) p.history.forEach(h=>{ if(h && h.etats && !hasLayout(h)) h.cfg = layoutFromPhaseData(h); });
+  }
+  if(fill !== false){
   Object.keys(ROOMS).forEach(room=>{
     if(!Array.isArray(p.etats[room])){
       p.etats[room] = ROOMS[room].map(name=>({name, etat:'', obs:''}));
@@ -1896,6 +1976,7 @@ function ensurePhaseShape(p){
   MATERIEL.forEach(name=>{
     if(!p.materiel[name]) p.materiel[name] = {prevue:'',constatee:'',etat:'',obs:''};
   });
+  }
   if(!p.cles) p.cles = {cles:'',badges:'',code:''};
   if(typeof p.obsGenerales !== 'string') p.obsGenerales = '';
   if(!p.signatures) p.signatures = {commune:null, locataire:null};
@@ -1928,11 +2009,12 @@ function ensureRecordShape(rec){
   if(typeof rec.salleGrandeIncluse !== 'boolean') rec.salleGrandeIncluse = true;
   if(typeof rec.sallePetiteIncluse !== 'boolean') rec.sallePetiteIncluse = true;
   if(rec.currentPhase !== 'entree' && rec.currentPhase !== 'sortie') rec.currentPhase = rec.phases.entree ? 'entree' : 'sortie';
-  if(!rec.phases.entree && !rec.phases.sortie) rec.phases.entree = blankPhase();
-  if(rec.phases.entree) ensurePhaseShape(rec.phases.entree);
-  if(rec.phases.sortie) ensurePhaseShape(rec.phases.sortie);
-  if(!rec.edlNumber) rec.edlNumber = 'EDL-ANTÉRIEUR';
   if(!rec.salleId) rec.salleId = currentSalleId;
+  const sameSalle = rec.salleId === currentSalleId;
+  if(!rec.phases.entree && !rec.phases.sortie) rec.phases.entree = blankPhase();
+  if(rec.phases.entree) ensurePhaseShape(rec.phases.entree, sameSalle);
+  if(rec.phases.sortie) ensurePhaseShape(rec.phases.sortie, sameSalle);
+  if(!rec.edlNumber) rec.edlNumber = 'EDL-ANTÉRIEUR';
   if(rec.infos){
     if(typeof rec.infos.resaNum !== 'string') rec.infos.resaNum = '';
     if(typeof rec.infos.resaSalles !== 'string') rec.infos.resaSalles = '';
@@ -2067,7 +2149,79 @@ async function repairIndex(){
 // ensuite ("introuvable"). C'est ce qui vous est arrivé deux fois.
 // Maintenant : un échec réessaie une fois avec une connexion neuve ; s'il persiste,
 // une alerte bloquante s'affiche et le dossier n'est PAS ajouté/mis à jour dans l'index.
+function summaryFor(rec){
+  return {
+    id:rec.id, nom:rec.infos.nom||'Sans nom', objet:rec.infos.objet||'', date:rec.infos.date||'',
+    statut: rec.infos.statut || 'attente', createdAt:rec.createdAt, nbProblemes: countProblemes(rec),
+    edlNumber: rec.edlNumber || null, salleId: rec.salleId || currentSalleId,
+    resaNum: (rec.infos.resaNum || '').trim().toUpperCase(),
+    entreeDone: !!(rec.phases.entree && rec.phases.entree.locked),
+    sortieStarted: !!rec.phases.sortie,
+    sortieDone: !!(rec.phases.sortie && rec.phases.sortie.locked)
+  };
+}
+function upsertIndexSummary(rec){
+  const summary = summaryFor(rec);
+  const meta = index.find(m=>m.id===rec.id);
+  if(meta){ Object.assign(meta, summary); } else { index.unshift(summary); }
+}
+
+// --- Enregistrement automatique pendant la saisie ---
+// Avant : le dossier n'était écrit sur l'appareil qu'en appuyant sur « Terminer » ou sur
+// la flèche retour. Si le téléphone fermait ou rechargeait l'application en plein état des
+// lieux (appel, batterie, mémoire saturée après une photo), toute la saisie était perdue.
+// Maintenant : chaque modification déclenche un enregistrement silencieux peu après, et
+// aussitôt quand l'application passe en arrière-plan ou se verrouille.
+const AUTOSAVE_DELAY_MS = 1500;
+let autosaveTimer = null;
+let autosaveDirty = false;
+let autosaveRunning = false;
+function formSubTitle(){
+  return (currentRecord && currentRecord.edlNumber ? currentRecord.edlNumber + ' — ' : '') + (currentRecord && currentRecord.infos.nom ? currentRecord.infos.nom : "Nouveau document");
+}
+function markDirty(){
+  if(currentScreen !== 'form' || !currentRecord || !encKey) return;
+  autosaveDirty = true;
+  clearTimeout(autosaveTimer);
+  autosaveTimer = setTimeout(autosaveNow, AUTOSAVE_DELAY_MS);
+}
+async function autosaveNow(){
+  clearTimeout(autosaveTimer); autosaveTimer = null;
+  if(!autosaveDirty || !currentRecord || !encKey) return;
+  if(autosaveRunning){ autosaveTimer = setTimeout(autosaveNow, 500); return; }
+  autosaveRunning = true;
+  autosaveDirty = false;
+  const rec = currentRecord;
+  try{
+    if(currentScreen === 'form') captureSignatures();
+    rec.updatedAt = new Date().toISOString();
+    await saveRecordEncrypted(rec);
+    upsertIndexSummary(rec);
+    await saveIndex();
+    if(currentScreen === 'form' && currentRecord === rec){
+      document.getElementById('screenSub').textContent = formSubTitle() + ' · enregistré à ' + new Date().toLocaleTimeString('fr-FR', { hour:'2-digit', minute:'2-digit' });
+    }
+  }catch(e){
+    console.error('autosave', e);
+    autosaveDirty = true;      // sera retenté à la prochaine modification ou à la fermeture du dossier
+    reportStorageFailure();
+  }finally{
+    autosaveRunning = false;
+  }
+}
+['input','change','click','touchend','mouseup'].forEach(evt=>{
+  document.getElementById('screen-form').addEventListener(evt, markDirty, { capture:true, passive:true });
+});
+document.addEventListener('visibilitychange', ()=>{ if(document.hidden) autosaveNow(); });
+window.addEventListener('pagehide', ()=>{ autosaveNow(); });
+
 async function saveRecord(rec){
+  // Un enregistrement automatique en cours se termine d'abord : il ne doit pas pouvoir
+  // s'écrire APRÈS celui-ci (il contiendrait un état plus ancien, par ex. avant clôture).
+  clearTimeout(autosaveTimer); autosaveTimer = null;
+  while(autosaveRunning) await new Promise(r=>setTimeout(r, 30));
+  autosaveDirty = false;
+  rec.updatedAt = new Date().toISOString();
   let ok = true;
   let lastErr = '';
   try{
@@ -2089,17 +2243,7 @@ async function saveRecord(rec){
     await showAlert("CET ÉTAT DES LIEUX N'A PAS PU ÊTRE ENREGISTRÉ sur l'appareil." + (lastErr ? "\n\nDétail technique : " + lastErr : "") + "\n\nVos modifications ne sont PAS enregistrées. Ne fermez pas l'application : réessayez dans quelques instants. Si le problème persiste, faites une capture d'écran de vos réponses par précaution.");
     return false;
   }
-  const meta = index.find(m=>m.id===rec.id);
-  const summary = {
-    id:rec.id, nom:rec.infos.nom||'Sans nom', objet:rec.infos.objet||'', date:rec.infos.date||'',
-    statut: rec.infos.statut || 'attente', createdAt:rec.createdAt, nbProblemes: countProblemes(rec),
-    edlNumber: rec.edlNumber || null, salleId: rec.salleId || currentSalleId,
-    resaNum: (rec.infos.resaNum || '').trim().toUpperCase(),
-    entreeDone: !!(rec.phases.entree && rec.phases.entree.locked),
-    sortieStarted: !!rec.phases.sortie,
-    sortieDone: !!(rec.phases.sortie && rec.phases.sortie.locked)
-  };
-  if(meta){ Object.assign(meta, summary); } else { index.unshift(summary); }
+  upsertIndexSummary(rec);
   // saveIndex() avale ses propres erreurs (elle est appelée dans des contextes où ce
   // n'est pas grave, ex. migrations). Ici en revanche un échec laisserait le dossier
   // enregistré mais ABSENT de la liste (et donc aussi des sauvegardes, qui parcourent
@@ -2126,6 +2270,7 @@ async function indexIsStored(){
   }catch(e){ return false; }
 }
 async function deleteRecord(id){
+  if(currentRecord && currentRecord.id === id){ clearTimeout(autosaveTimer); autosaveDirty = false; }   // pas de réenregistrement après suppression
   index = index.filter(m=>m.id!==id);
   await saveIndex();
   try{ await idbDelete('records', id); }catch(e){}
@@ -2185,7 +2330,7 @@ function switchScreen(name){
   const titles = { form:"État des lieux", help:"Notice d'utilisation", config:"Configuration des pièces", salles:"Mes salles", list:appName };
   document.getElementById('screenTitle').textContent = titles[name] || titles.list;
   document.getElementById('screenSub').textContent = name==='form'
-    ? ((currentRecord && currentRecord.edlNumber ? currentRecord.edlNumber + ' — ' : '') + (currentRecord && currentRecord.infos.nom ? currentRecord.infos.nom : "Nouveau document"))
+    ? formSubTitle()
     : (name==='list' ? (salleName ? `${salleName} — États des lieux numériques` : "États des lieux numériques") : "");
   currentScreen = name;
 }
@@ -2345,6 +2490,7 @@ function renderPhotos(room){
         const dataUrl = await resizeImage(file);
         activePhase().photos[room].push({ src: dataUrl, ts: new Date().toISOString() });
         renderPhotos(room);
+        markDirty();
       }catch(e){ showToast("Impossible de charger la photo"); }
     });
   });
@@ -2767,6 +2913,15 @@ function updateLockUI(){
   const dateSpan = document.getElementById('lockedBannerDate');
   dateSpan.textContent = (locked && activePhase().lockedAt) ? ` le ${new Date(activePhase().lockedAt).toLocaleDateString('fr-FR')}` : '';
   document.getElementById('lockedEntreeSortieHint').classList.toggle('hidden', !(locked && currentRecord.currentPhase==='entree'));
+  let cfgHint = document.getElementById('lockedCfgHint');
+  if(!cfgHint){
+    cfgHint = document.createElement('div');
+    cfgHint.id = 'lockedCfgHint';
+    cfgHint.style.cssText = 'margin-top:8px;font-size:12.5px;font-weight:400;';
+    cfgHint.textContent = "La configuration de la salle a changé depuis la clôture : l'écran suit la configuration actuelle, mais le document exporté ou partagé reste exactement celui qui a été signé.";
+    banner.appendChild(cfgHint);
+  }
+  cfgHint.classList.toggle('hidden', !(locked && layoutDiffersFromCurrent(activePhase())));
   const bothSignatures = !!(activePhase().signatures.commune && activePhase().signatures.locataire);
   document.getElementById('doneBtn').classList.toggle('hidden', locked);
   document.getElementById('clotureBtn').classList.toggle('hidden', locked || !bothSignatures);
@@ -3022,14 +3177,25 @@ document.getElementById('configBtn').addEventListener('click', ()=>{
   input.focus();
 });
 
-function tryAdminUnlock(){
+async function tryAdminUnlock(){
   const input = document.getElementById('adminPinInput');
   const err = document.getElementById('adminPinError');
   if(input.value === adminPin){
-    adminUnlockedThisSession = true;
     document.getElementById('adminPinOverlay').classList.add('hidden');
     input.value = '';
     err.textContent = '';
+    if(adminPin === DEFAULT_ADMIN_PIN){
+      // Le code d'origine est connu de tous : il doit être remplacé avant d'aller plus loin.
+      const nouveau = await chooseNewCode(4, "Le code administrateur est encore celui d'origine (0000). Choisissez le vôtre : il protège la configuration et la suppression des documents signés.", DEFAULT_ADMIN_PIN, true);
+      if(nouveau === null) return;
+      if(!(await saveAdminPin(nouveau))){
+        adminPin = DEFAULT_ADMIN_PIN;
+        await showAlert("Le code administrateur n'a pas pu être enregistré sur l'appareil. Fermez puis rouvrez l'application et réessayez.");
+        return;
+      }
+      await showAlert('Code administrateur enregistré. Notez-le en lieu sûr.');
+    }
+    adminUnlockedThisSession = true;
     openConfigScreen();
   }else{
     err.textContent = 'Code incorrect';
@@ -3132,8 +3298,9 @@ document.getElementById('clotureBtn').addEventListener('click', async ()=>{
   if(!ok) return;
   activePhase().locked = true;
   activePhase().lockedAt = new Date().toISOString();
+  activePhase().cfg = currentLayout();   // pièces et matériel figés avec le document signé
   const savedOk3 = await saveRecord(currentRecord);
-  if(!savedOk3){ activePhase().locked = false; activePhase().lockedAt = null; return; }
+  if(!savedOk3){ activePhase().locked = false; activePhase().lockedAt = null; delete activePhase().cfg; return; }
   updateLockUI();
   renderList();
   showToast('Document verrouillé');
@@ -3149,6 +3316,7 @@ document.getElementById('newVersionBtn').addEventListener('click', async ()=>{
   phase.history.push(archived);
   phase.locked = false;
   phase.lockedAt = null;
+  delete phase.cfg;   // la nouvelle version suit la configuration actuelle (l'ancienne garde la sienne dans l'historique)
   phase.version = newVersion;
   phase.signatures = { commune: null, locataire: null };
   const savedOk4 = await saveRecord(currentRecord);
@@ -3171,11 +3339,15 @@ document.getElementById('recordList').addEventListener('click', async (e)=>{
   const delEl = e.target.closest('[data-del]');
   if(delEl){
     e.stopPropagation();
-    const ok = await showConfirm('Supprimer cet état des lieux ?');
-    if(ok){
-      await deleteRecord(delEl.dataset.del);
-      renderList();
-    }
+    const metaDel = index.find(m=>m.id===delEl.dataset.del);
+    const cloture = !!(metaDel && (metaDel.entreeDone || metaDel.sortieDone));
+    const ok = await showConfirm(cloture
+      ? 'Supprimer définitivement cet état des lieux ?\n\nIl contient un document clôturé et signé. Le code administrateur va être demandé.'
+      : 'Supprimer définitivement cet état des lieux ?');
+    if(!ok) return;
+    if(cloture && !(await askAdminCode('Suppression d\'un état des lieux clôturé et signé.'))) return;
+    await deleteRecord(delEl.dataset.del);
+    renderList();
     return;
   }
   if(openEl){ openRecord(openEl.dataset.open); }
@@ -3214,6 +3386,7 @@ function pdfFileBase(rec, phaseName){
 
 function buildExportHtml(rec, phaseName, phaseOverride){
   const p = phaseOverride || rec.phases[phaseName];
+  const layout = phaseLayout(p);   // document clôturé : pièces et matériel tels qu'à la signature
   const etatLabel = {bon:'Bon', moyen:'Moyen', mauvais:'Mauvais', '':'—'};
   const roomHtml = (roomKey, title) => {
     const photos = p.photos[roomKey] || [];
@@ -3234,7 +3407,7 @@ function buildExportHtml(rec, phaseName, phaseOverride){
     return `
     <h3>${escapeHtml(title)}</h3>
     <table><tr><th>Élément</th><th>État</th><th>Observations</th></tr>
-    ${p.etats[roomKey].map(i=>`<tr><td>${escapeHtml(i.name)}</td><td>${etatLabel[i.etat]}</td><td>${escapeHtml(i.obs)}</td></tr>`).join('')}
+    ${(p.etats[roomKey]||[]).map(i=>`<tr><td>${escapeHtml(i.name)}</td><td>${etatLabel[i.etat]}</td><td>${escapeHtml(i.obs)}</td></tr>`).join('')}
     </table>
     ${fenetresList ? `<p style="margin-top:10px;"><b>Fenêtres et portes-fenêtres :</b></p>${fenetresHtml}` : ''}
     ${photosHtml}`;
@@ -3242,7 +3415,7 @@ function buildExportHtml(rec, phaseName, phaseOverride){
   const matHtml = `<h3>Mobilier et matériel</h3>
     ${rec.vaisselleIncluse===false ? '<p><i>Vaisselle non incluse dans cette location.</i></p>' : ''}
     <table><tr><th>Désignation</th><th>Qté prévue</th><th>Qté constatée</th><th>État</th><th>Observations</th></tr>
-    ${MATERIEL.filter(name=> rec.vaisselleIncluse!==false || !VAISSELLE_ITEMS.includes(name)).map(name=>{const m=p.materiel[name]; return `<tr><td>${escapeHtml(name)}</td><td>${escapeHtml(m.prevue)}</td><td>${escapeHtml(m.constatee)}</td><td>${etatLabel[m.etat]||''}</td><td>${escapeHtml(m.obs)}</td></tr>`;}).join('')}
+    ${layout.materiel.filter(name=> rec.vaisselleIncluse!==false || !layout.vaisselle.includes(name)).map(name=>{const m=p.materiel[name]||{prevue:'',constatee:'',etat:'',obs:''}; return `<tr><td>${escapeHtml(name)}</td><td>${escapeHtml(m.prevue)}</td><td>${escapeHtml(m.constatee)}</td><td>${etatLabel[m.etat]||''}</td><td>${escapeHtml(m.obs)}</td></tr>`;}).join('')}
     </table>`;
   const sigHtml = `<h3>Signatures</h3>
     <div style="display:flex;gap:20px;">
@@ -3290,7 +3463,7 @@ function buildExportHtml(rec, phaseName, phaseOverride){
       <tr><td class="label">Représentant de la commune</td><td colspan="3">${escapeHtml(rec.infos.representant)}</td></tr>
       ${(rec.infos.resaNum || rec.infos.resaSalles) ? `<tr><td class="label">Réservation</td><td>${escapeHtml(rec.infos.resaNum)}</td><td class="label">Salles louées</td><td>${escapeHtml(rec.infos.resaSalles)}</td></tr>` : ''}
     </table>
-    ${roomsConfig.filter(rm=>{
+    ${layout.rooms.filter(rm=>{
       if(rm.key==='grande') return rec.salleGrandeIncluse!==false;
       if(rm.key==='petite') return rec.sallePetiteIncluse!==false;
       return true;
@@ -3418,13 +3591,51 @@ document.getElementById('repairIndexBtn').addEventListener('click', async ()=>{
 async function applyBackupPayload(payload){
   if(!payload.records || !payload.index) throw new Error('format invalide');
   const wasEmptyBefore = index.length === 0;
+  const report = { added:0, updated:0, same:0, kept:0, replaced:0 };
+  const payloadMeta = {};
+  payload.index.forEach(m=>{ if(m && m.id) payloadMeta[m.id] = m; });
+  const setIndexEntry = (id, rec)=>{
+    const meta = payloadMeta[id] || summaryFor(rec);
+    const i = index.findIndex(m=>m.id===id);
+    if(i >= 0) index[i] = meta; else index.push(meta);
+  };
+  const writeFromBackup = async (rec)=>{ await saveRecordEncrypted(rec); setIndexEntry(rec.id, rec); };
+  // Avant : chaque dossier de la sauvegarde remplaçait d'office celui de l'appareil. Un
+  // dossier modifié APRÈS la sauvegarde revenait donc à son ancien contenu, sans prévenir.
+  // Maintenant : un dossier déjà présent n'est remplacé que si la sauvegarde est plus
+  // récente ; en cas de doute, on demande, et le choix par défaut garde l'appareil.
+  const conflicts = [];
   for(const [id, rec] of Object.entries(payload.records)){
     const shaped = ensureRecordShape(rec);
     shaped.id = shaped.id || id;
-    await saveRecordEncrypted(shaped);
+    let local = null, readable = true;
+    try{ local = await loadRecordEncrypted(shaped.id); }catch(e){ readable = false; }
+    if(!local){
+      await writeFromBackup(shaped);        // absent de l'appareil (ou illisible) : on le reprend
+      if(readable) report.added++; else report.replaced++;
+      continue;
+    }
+    ensureRecordShape(local);
+    if(JSON.stringify(local) === JSON.stringify(shaped)){
+      if(!index.some(m=>m.id===shaped.id)) setIndexEntry(shaped.id, shaped);
+      report.same++;
+      continue;
+    }
+    const lu = Date.parse(local.updatedAt || '') || 0, bu = Date.parse(shaped.updatedAt || '') || 0;
+    if(lu && bu && bu > lu){ await writeFromBackup(shaped); report.updated++; continue; }
+    conflicts.push({ rec: shaped, nom: (local.infos && local.infos.nom) || 'Sans nom', num: local.edlNumber || '' });
   }
-  const existingIds = new Set(index.map(m=>m.id));
-  payload.index.forEach(m=>{ if(!existingIds.has(m.id)){ index.push(m); } });
+  if(conflicts.length){
+    const liste = conflicts.slice(0, 6).map(c=>'• ' + (c.num ? c.num + ' — ' : '') + c.nom).join('\n') + (conflicts.length > 6 ? '\n• …' : '');
+    const remplacer = await showConfirm(
+      conflicts.length + (conflicts.length>1 ? ' dossiers de cette sauvegarde existent déjà sur cet appareil, dans une version différente et plus récente (ou de date inconnue) :' : ' dossier de cette sauvegarde existe déjà sur cet appareil, dans une version différente et plus récente (ou de date inconnue) :') +
+      '\n\n' + liste + '\n\nRemplacer par la version de la sauvegarde ?\n\nOK : remplacer (le travail fait depuis la sauvegarde sera perdu).\nAnnuler : garder les versions de l\'appareil (conseillé).');
+    if(remplacer){
+      for(const c of conflicts){ await writeFromBackup(c.rec); report.replaced++; }
+    }else{
+      report.kept += conflicts.length;
+    }
+  }
   await saveIndex();
   if(Array.isArray(payload.salles) && payload.salles.length){
     // Sur un appareil vierge (aucun dossier avant restauration), la salle par défaut
@@ -3459,6 +3670,17 @@ async function applyBackupPayload(payload){
     }
   }
   renderList();
+  return report;
+}
+function backupReportText(r){
+  const n = (k, un, pl)=> k ? [k + ' ' + (k>1 ? pl : un)] : [];
+  const lignes = [].concat(
+    n(r.added, 'dossier ajouté', 'dossiers ajoutés'),
+    n(r.updated, 'dossier mis à jour (sauvegarde plus récente)', 'dossiers mis à jour (sauvegarde plus récente)'),
+    n(r.replaced, 'dossier remplacé par la sauvegarde', 'dossiers remplacés par la sauvegarde'),
+    n(r.kept, "dossier conservé dans la version de l'appareil", "dossiers conservés dans la version de l'appareil"),
+    n(r.same, 'dossier déjà identique', 'dossiers déjà identiques'));
+  return 'Sauvegarde restaurée.\n\n' + (lignes.length ? lignes.map(l=>'• ' + l).join('\n') : 'Elle ne contenait aucun dossier.');
 }
 
 document.getElementById('backupImportInput').addEventListener('change', async (e)=>{
@@ -3477,15 +3699,25 @@ document.getElementById('backupImportInput').addEventListener('change', async (e
   if(isEncryptedBackupFile(raw)){
     const typedPin = await showPrompt('Entrez le code utilisateur qui protégeait cette sauvegarde au moment où elle a été créée :', '');
     if(typedPin === null){ e.target.value = ''; return; }
+    let payload = null;
     try{
-      const payload = await decryptBackupPayload(typedPin.trim(), raw);
+      payload = await decryptBackupPayload(typedPin.trim(), raw);
       if(!payload || !Array.isArray(payload.index) || typeof payload.records !== 'object' || !payload.records){
         throw new Error('structure invalide');
       }
-      await applyBackupPayload(payload);
-      showToast('Sauvegarde restaurée');
     }catch(err){
-      await showAlert("Code incorrect ou sauvegarde invalide. Les données n'ont pas été restaurées.");
+      payload = null;
+      await showAlert("Code incorrect ou sauvegarde invalide. Rien n'a été restauré.");
+    }
+    if(payload){
+      try{
+        await showAlert(backupReportText(await applyBackupPayload(payload)));
+      }catch(err){
+        console.error('restauration', err);
+        try{ await saveIndex(); }catch(e){}
+        renderList();
+        await showAlert("La restauration s'est interrompue en cours de route (problème d'écriture sur l'appareil) : une partie des dossiers a pu être restaurée, pas forcément tous.\n\nFermez puis rouvrez l'application, puis relancez la restauration du même fichier.");
+      }
     }
     e.target.value = '';
     return;
@@ -3493,8 +3725,7 @@ document.getElementById('backupImportInput').addEventListener('change', async (e
 
   if(isPlaintextLegacyBackupFile(raw)){
     try{
-      await applyBackupPayload(raw);
-      showToast('Sauvegarde restaurée');
+      await showAlert(backupReportText(await applyBackupPayload(raw)));
       const makeNew = await showConfirm("Cette sauvegarde est une ancienne sauvegarde non chiffrée.\n\nVoulez-vous créer maintenant une nouvelle sauvegarde chiffrée avec vos données actuelles ?");
       if(makeNew) document.getElementById('backupExportBtn').click();
     }catch(err){
@@ -3516,16 +3747,17 @@ document.getElementById('shareBtn').addEventListener('click', async ()=>{
   const phaseName = r.currentPhase;
   const etatLabel = {bon:'Bon', moyen:'Moyen', mauvais:'Mauvais', '':'non renseigné'};
   const lignesPb = [];
-  Object.keys(ROOMS).forEach(room=>{
-    p.etats[room].forEach(item=>{
+  const piecesDoc = phaseLayout(p).rooms;
+  piecesDoc.forEach(({key:room, label})=>{
+    (p.etats[room] || []).forEach(item=>{
       if(item.etat === 'moyen' || item.etat === 'mauvais'){
-        lignesPb.push(`- ${ROOM_LABELS[room]} / ${item.name} : ${etatLabel[item.etat]}${item.obs ? ' — ' + item.obs : ''}`);
+        lignesPb.push(`- ${label} / ${item.name} : ${etatLabel[item.etat]}${item.obs ? ' — ' + item.obs : ''}`);
       }
     });
   });
-  Object.keys(WINDOW_CONFIG).forEach(room=>{
+  piecesDoc.forEach(({key:room, label})=>{
     (p.fenetres && p.fenetres[room] ? p.fenetres[room] : []).forEach(f=>{
-      lignesPb.push(`- ${ROOM_LABELS[room]} / ${f.label} : ${etatLabel[f.etat]}${f.obs ? ' — ' + f.obs : ''}`);
+      lignesPb.push(`- ${label} / ${f.label} : ${etatLabel[f.etat]}${f.obs ? ' — ' + f.obs : ''}`);
     });
   });
   const sujet = `${r.infos.resaNum ? r.infos.resaNum + ' — ' : ''}${r.edlNumber ? r.edlNumber + ' — ' : ''}État des lieux ${salleName} — ${r.infos.nom || 'sans nom'} (${phaseName==='entree'?'entrée':'sortie'})`;
@@ -3724,13 +3956,35 @@ async function finishUnlockedInit(){
   switchScreen('list');
   appInitialized = true;
   resetInactivityTimer();
-  if(justInitializedEncryption){
-    justInitializedEncryption = false;
-    await showAlert("Sécurité renforcée : vos données sont désormais chiffrées.\n\nCode d'accès par défaut : 000000\n\nPensez à le changer immédiatement dans Configuration.");
+  // Stockage persistant : demande au navigateur de ne pas effacer les données de
+  // l'application lors de ses nettoyages automatiques (sans effet s'il refuse).
+  try{ if(navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(()=>{}); }catch(e){}
+  justInitializedEncryption = false;
+  if(currentPinPlaintext === DEFAULT_ENC_PIN){
+    await forceNewUserPin();
   }else if(backupOverdue && index.length > 0){
     await showAlert("⚠️ Cela fait longtemps que vous n'avez pas sauvegardé vos données (ou jamais).\n\nUtilisez « Sauvegarder toutes les données » en bas de l'écran d'accueil pour éviter toute perte en cas de souci avec le téléphone.");
   }
   await handlePendingResaLink();
+}
+
+// Le code d'origine (000000) est connu de tous : tant qu'il est en service, les données
+// ne sont pas réellement protégées. On impose donc d'en choisir un autre (saisi deux fois,
+// pour éviter une faute de frappe qui rendrait les données illisibles).
+async function forceNewUserPin(){
+  for(;;){
+    const nouveau = await chooseNewCode(6, "Le code d'accès est encore celui d'origine (000000). Choisissez le vôtre : c'est lui qui protège et chiffre les données.", DEFAULT_ENC_PIN, false);
+    try{
+      await rewrapMasterKeyWithNewPin(nouveau);
+      currentPinPlaintext = nouveau;
+      break;
+    }catch(e){
+      console.error('forceNewUserPin', e);
+      await showAlert("Le nouveau code n'a pas pu être enregistré sur l'appareil. L'ancien code (000000) reste actif. Nouvel essai.");
+    }
+  }
+  const aRecup = await hasRecoveryCode();
+  await showAlert("Nouveau code d'accès enregistré." + (aRecup ? "" : "\n\nImportant : sans ce code, les données sont définitivement illisibles. Créez maintenant un code de récupération dans Configuration (⚙) et imprimez-le."));
 }
 
 async function tryUnlock(){
@@ -3888,6 +4142,10 @@ document.getElementById('configPinSaveBtn').addEventListener('click', async ()=>
     await showAlert('Le code doit contenir exactement 6 chiffres.');
     return;
   }
+  if(val === DEFAULT_ENC_PIN){
+    await showAlert('Choisissez un code différent du code d\'origine (000000).');
+    return;
+  }
   try{
     await rewrapMasterKeyWithNewPin(val);
     currentPinPlaintext = val;
@@ -3952,6 +4210,10 @@ document.getElementById('configAdminPinSaveBtn').addEventListener('click', async
   const val = document.getElementById('configAdminPinInput').value.trim();
   if(!/^\d{4}$/.test(val)){
     await showAlert('Le code doit contenir exactement 4 chiffres.');
+    return;
+  }
+  if(val === DEFAULT_ADMIN_PIN){
+    await showAlert('Choisissez un code différent du code d\'origine (0000).');
     return;
   }
   await saveAdminPin(val);

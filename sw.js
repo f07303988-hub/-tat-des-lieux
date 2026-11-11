@@ -12,7 +12,7 @@
  * (le Cache Storage est partagé par tout le domaine, par ex. github.io).
  */
 const CACHE_PREFIX = 'edl-numerique-shell-';
-const CACHE = CACHE_PREFIX + 'v17';
+const CACHE = CACHE_PREFIX + 'v18';
 const SHELL_KEY = './index.html';
 const OPTIONAL = ['./', './manifest.json', './icon-192.png', './icon-512.png', './icon-maskable-512.png'];
 
