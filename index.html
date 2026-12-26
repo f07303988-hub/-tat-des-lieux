@@ -333,6 +333,7 @@
     pointer-events:none;opacity:.6;
   }
   .btn-primary{background:var(--navy);color:#fff;}
+  .lock-card .btn-primary{min-height:50px;padding:13px 12px;border:none;border-radius:10px;font-size:15px;font-weight:700;font-family:inherit;cursor:pointer;}
   .btn-primary:active{background:var(--navy-dark);}
   .btn-secondary{background:#fff;color:var(--navy);border:1.5px solid var(--navy) !important;}
   .ras-btn{display:block;width:100%;padding:10px;margin-bottom:14px;font-size:13.5px;font-weight:700;border-radius:10px;background:#E3F0E9 !important;color:var(--good) !important;border:1.5px solid var(--good) !important;}
@@ -421,7 +422,7 @@
     <h2>Code d'accès</h2>
     <p id="lockAppName">État des lieux numérique</p>
 
-    <button type="button" id="lockBiometricBtn" class="btn-primary hidden" style="width:100%;margin-bottom:14px;">👆 Déverrouiller avec Face ID / empreinte</button>
+    <button type="button" id="lockBiometricBtn" class="btn-primary hidden" style="width:100%;margin-bottom:14px;">Ouvrir avec Face ID / empreinte</button>
     <p id="lockBiometricError" class="lock-error"></p>
     <p id="lockOrPin" class="lock-or hidden">— ou entrez votre code —</p>
 
@@ -552,7 +553,7 @@
       </div>
       <div class="help-block">
         <h3>11. Code d'accès et sécurité</h3>
-        <p>Le code à 6 chiffres demandé à l'ouverture n'est pas qu'un simple verrou : vos données (noms, téléphones, photos, signatures) sont réellement chiffrées avec. <b>Sans ce code, personne ne peut les lire — y compris vous.</b> Dans Configuration, générez un <b>code de récupération</b> (24 caractères, imprimable) et conservez-le ailleurs que sur ce téléphone : c'est le seul moyen de tout récupérer si le code du quotidien est oublié. Sur l'écran de verrouillage, le lien « Code oublié ? » permet de l'utiliser. Vous pouvez aussi régler un <b>verrouillage automatique</b> après quelques minutes d'inactivité (Configuration) : un bandeau vous prévient juste avant qu'il ne se déclenche ; Face ID/empreinte suffit ensuite à rouvrir l'écran verrouillé. Le code redevient obligatoire uniquement après une fermeture complète de l'application.</p>
+        <p>Le code à 6 chiffres demandé à l'ouverture n'est pas qu'un simple verrou : vos données (noms, téléphones, photos, signatures) sont réellement chiffrées avec. <b>Sans ce code, personne ne peut les lire — y compris vous.</b> Dans Configuration, générez un <b>code de récupération</b> (24 caractères, imprimable) et conservez-le ailleurs que sur ce téléphone : c'est le seul moyen de tout récupérer si le code du quotidien est oublié. Sur l'écran de verrouillage, le lien « Code oublié ? » permet de l'utiliser. Vous pouvez aussi régler un <b>verrouillage automatique</b> après quelques minutes d'inactivité (Configuration) : un bandeau vous prévient juste avant qu'il ne se déclenche ; Face ID/empreinte suffit ensuite à rouvrir l'écran verrouillé. Après une fermeture complète, il ouvre aussi l'application sur les appareils récents ; sinon, le code est demandé. Si l'application est ouverte avec Face ID, le code est demandé au moment de la sauvegarde.</p>
       </div>
       <div class="help-block">
         <h3>12. Sauvegarder vos données</h3>
@@ -595,7 +596,7 @@
       <input type="tel" inputmode="numeric" pattern="[0-9]*" maxlength="6" id="configPinInput" placeholder="000000">
       <button type="button" class="btn-secondary" id="configPinSaveBtn" style="width:100%;margin-top:10px;">Modifier le code utilisateur</button>
       <p class="config-intro" style="margin:10px 0 0;">Ce code protège réellement vos données. En cas de perte, seul un code de récupération (à configurer ci-dessous) permet de les déchiffrer — sans lui, elles sont perdues définitivement.</p>
-      <p class="config-intro" style="margin:14px 0 6px;">Ce code reste toujours disponible en plus de Face ID / empreinte. Comme les données sont chiffrées avec ce code, il redevient nécessaire de le taper après une fermeture complète de l'application (Face ID seul ne suffit pas dans ce cas).</p>
+      <p class="config-intro" style="margin:14px 0 6px;">Face ID / empreinte ouvre l'application à la place du code sur les appareils récents (iPhone : iOS 18.4 ou plus). Le code reste toujours valable et sert aux sauvegardes. Toute personne enregistrée dans Face ID, ou connaissant le code de déverrouillage de ce téléphone, pourra ouvrir l'application.</p>
       <label class="checkbox-label" style="margin-top:10px;">
         <input type="checkbox" id="configBiometricToggle">
         Utiliser Face ID / empreinte digitale en plus du code
@@ -618,7 +619,7 @@
       <label>Verrouillage automatique après inactivité (minutes, 0 = désactivé)</label>
       <input type="number" min="0" max="120" id="configAutoLockInput" placeholder="5">
       <button type="button" class="btn-secondary" id="configAutoLockSaveBtn" style="width:100%;margin-top:10px;">Modifier</button>
-      <p class="config-intro" style="margin:10px 0 0;">L'écran se cache après ce délai — Face ID/empreinte suffit alors à le rouvrir. Le code redevient nécessaire uniquement après une fermeture complète de l'application (téléphone redémarré, appli tuée en arrière-plan...).</p>
+      <p class="config-intro" style="margin:10px 0 0;">L'écran se cache après ce délai — Face ID/empreinte suffit alors à le rouvrir. Après une fermeture complète, Face ID/empreinte fonctionne aussi si l'appareil le permet ; sinon, le code est demandé.</p>
     </div>
     <div class="config-room-card">
       <label style="display:flex;align-items:center;gap:12px;cursor:pointer;">
@@ -856,12 +857,10 @@
  *   Le verrouillage automatique (inactivité, voir resetInactivityTimer() et
  *   lockAppNow()) cache l'écran mais NE PURGE PAS encKey de la mémoire — c'est
  *   volontaire : dans ce cas, Face ID/empreinte seul suffit à rouvrir (variable
- *   isLocked, sans re-dérivation de clé). En revanche, une fermeture complète
- *   de l'application détruit le contexte JS et donc encKey de toute façon
- *   (réinitialisé à null au rechargement) : dans ce cas précis, Face ID ne
- *   peut techniquement pas se substituer au code, puisque la clé n'existe
- *   plus nulle part tant que le code (ou le code de récupération) n'a pas
- *   été retapé pour la re-dériver.
+ *   isLocked, sans re-dérivation de clé). Une fermeture complète
+ *   détruit le contexte JS et donc encKey : il faut alors le code, le code de
+ *   récupération, ou Face ID/empreinte si l'appareil gère l'extension WebAuthn PRF
+ *   (meta['encSaltBio'] + meta['encWrappedByBio'], voir registerBiometric()).
  * ============================================================================
  */
 // Échappe le texte avant toute injection dans du HTML (innerHTML, srcdoc de l'export...).
@@ -1608,26 +1607,78 @@ async function loadBiometricState(){
     biometricCredentialId = (typeof cred === 'string' && cred) ? cred : null;
   }catch(e){ biometricCredentialId = null; }
   if(!biometricCredentialId) biometricEnabled = false;
+  try{ biometricOuvre = biometricEnabled && !!(await idbGet('meta', 'encWrappedByBio')) && !!(await idbGet('meta', 'encSaltBio')); }catch(e){ biometricOuvre = false; }
 }
 
+// Face ID / empreinte ouvre réellement l'application si l'appareil sait en tirer une clé secrète
+// (extension WebAuthn « PRF », iPhone sous iOS 18.4 environ et plus) : cette clé enveloppe la clé
+// maîtresse, comme le font déjà le code d'accès et le code de récupération. Sinon, Face ID ne
+// sert qu'après un verrouillage automatique, tant que l'application n'a pas été fermée.
+let bioEnCours = false;
+let biometricOuvre = false;   // true si Face ID suffit à ouvrir après une fermeture complète
+async function clePrf(resultat){
+  const base = await crypto.subtle.importKey('raw', resultat, 'HKDF', false, ['deriveKey']);
+  return crypto.subtle.deriveKey({ name:'HKDF', hash:'SHA-256', salt:new Uint8Array(32), info:new TextEncoder().encode('edl-biometrie-v1') },
+    base, { name:'AES-GCM', length:256 }, false, ['encrypt','decrypt']);
+}
+function lirePrf(cred){
+  try{ const x = cred.getClientExtensionResults(); return (x && x.prf && x.prf.results && x.prf.results.first) || null; }catch(e){ return null; }
+}
+async function demanderBiometrie(idB64, selB64){
+  const publicKey = {
+    challenge: crypto.getRandomValues(new Uint8Array(32)),
+    allowCredentials: [{ id: base64ToBuf(idB64), type: 'public-key', transports: ['internal'] }],
+    userVerification: 'required',
+    timeout: 60000,
+  };
+  if(selB64) publicKey.extensions = { prf: { eval: { first: base64ToBuf(selB64) } } };
+  bioEnCours = true;
+  try{ return await navigator.credentials.get({ publicKey }); }
+  finally{ bioEnCours = false; }
+}
 async function registerBiometric(){
-  const challenge = crypto.getRandomValues(new Uint8Array(32));
-  const userId = crypto.getRandomValues(new Uint8Array(16));
-  const cred = await navigator.credentials.create({
-    publicKey: {
-      challenge,
-      rp: { name: appName || 'État des lieux numérique' },
-      user: { id: userId, name: 'agent-mairie', displayName: 'Agent' },
-      pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
-      authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required' },
-      timeout: 60000,
-    }
-  });
+  let userId = null;
+  try{ userId = await idbGet('meta', 'biometricUserId'); }catch(e){}
+  if(typeof userId !== 'string' || !userId){
+    userId = bufToBase64(crypto.getRandomValues(new Uint8Array(16)));
+    try{ await idbPut('meta', userId, 'biometricUserId'); }catch(e){}
+  }
+  const sel = bufToBase64(crypto.getRandomValues(new Uint8Array(32)));
+  let cred;
+  bioEnCours = true;
+  try{
+    cred = await navigator.credentials.create({
+      publicKey: {
+        challenge: crypto.getRandomValues(new Uint8Array(32)),
+        rp: { name: appName || 'État des lieux numérique' },
+        user: { id: base64ToBuf(userId), name: 'agent-mairie', displayName: 'Agent' },
+        pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
+        authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required', residentKey: 'preferred' },
+        extensions: { prf: { eval: { first: base64ToBuf(sel) } } },
+        timeout: 60000,
+      }
+    });
+  }finally{ bioEnCours = false; }
   if(!cred) throw new Error('Aucun identifiant créé');
-  biometricCredentialId = bufToBase64(cred.rawId);
+  const id = bufToBase64(cred.rawId);
+  let secret = lirePrf(cred);
+  let compatible = false;
+  try{ const x = cred.getClientExtensionResults(); compatible = !!(x && x.prf && x.prf.enabled); }catch(e){}
+  if(!secret && compatible){
+    // Certains appareils ne donnent la clé qu'à une seconde vérification, après un nouvel appui.
+    await showAlert('Dernière étape : appuyez sur OK, puis confirmez encore une fois avec Face ID ou votre empreinte.');
+    try{ secret = lirePrf(await demanderBiometrie(id, sel)); }catch(e){ console.error('prf', e); }
+  }
+  const items = [
+    { store:'meta', key:'biometricCredentialId', value:id },
+    { store:'meta', key:'biometricEnabled', value:true },
+    { store:'meta', key:'encSaltBio', value: secret ? sel : '' },
+    { store:'meta', key:'encWrappedByBio', value: secret ? await encryptJSON(await clePrf(secret), { k: await exportKeyRawB64(encKey) }) : '' },
+  ];
+  await idbPutManyAtomic(items);
+  biometricCredentialId = id;
   biometricEnabled = true;
-  try{ await idbPut('meta', biometricCredentialId, 'biometricCredentialId'); }catch(e){}
-  try{ await idbPut('meta', true, 'biometricEnabled'); }catch(e){}
+  biometricOuvre = !!secret;
 }
 
 async function disableBiometric(){
@@ -1635,25 +1686,11 @@ async function disableBiometric(){
   biometricCredentialId = null;
   try{ await idbPut('meta', false, 'biometricEnabled'); }catch(e){}
   try{ await idbPut('meta', '', 'biometricCredentialId'); }catch(e){}
+  biometricOuvre = false;
+  try{ await idbPut('meta', '', 'encWrappedByBio'); }catch(e){}
+  try{ await idbPut('meta', '', 'encSaltBio'); }catch(e){}
 }
 
-async function verifyBiometric(){
-  if(!biometricCredentialId) return false;
-  const challenge = crypto.getRandomValues(new Uint8Array(32));
-  try{
-    const assertion = await navigator.credentials.get({
-      publicKey: {
-        challenge,
-        allowCredentials: [{ id: base64ToBuf(biometricCredentialId), type: 'public-key' }],
-        userVerification: 'required',
-        timeout: 60000,
-      }
-    });
-    return !!assertion;
-  }catch(e){
-    return false;
-  }
-}
 
 let roomsConfig = [];
 let ROOMS = {};
@@ -3928,14 +3965,13 @@ function showExportOverlay(htmlContent){
 document.getElementById('backupExportBtn').addEventListener('click', async ()=>{
   let pin = currentPinPlaintext;
   if(!pin){
-    // Filet de sécurité : ne devrait normalement pas arriver, le code est retenu en
-    // mémoire dès le déverrouillage. Si jamais absent, on le confirme une fois.
-    const typed = await showPrompt('Confirmez votre code utilisateur (6 chiffres) pour chiffrer la sauvegarde :', '');
-    if(!typed || !/^\d{6}$/.test(typed.trim())){
-      showToast('Sauvegarde annulée');
-      return;
-    }
-    pin = typed.trim();
+    // Application ouverte avec Face ID : le code n'a pas été tapé, or c'est lui qui chiffre la
+    // sauvegarde. On le vérifie, pour ne jamais créer un fichier impossible à rouvrir.
+    const typed = await showPrompt('Entrez votre code utilisateur (6 chiffres). Il protège la sauvegarde et sera demandé pour la restaurer.', '', true);
+    if(typed === null){ showToast('Sauvegarde annulée'); return; }
+    try{ await unlockWithPin(typed.trim()); }
+    catch(e){ await showAlert('Code incorrect : la sauvegarde n\'a pas été faite.'); return; }
+    pin = currentPinPlaintext = typed.trim();
   }
   const allRecords = {};
   for(const meta of index){
@@ -4719,6 +4755,7 @@ async function finishUnlockedInit(){
     await showAlert("⚠️ Cela fait longtemps que vous n'avez pas sauvegardé vos données (ou jamais).\n\nUtilisez « Sauvegarder toutes les données » en bas de l'écran d'accueil pour éviter toute perte en cas de souci avec le téléphone.");
   }
   await handlePendingResaLink();
+  await proposerBiometrie();
   await proposerNouveautes();
 }
 
@@ -4826,28 +4863,56 @@ document.getElementById('lockRecoveryUnlockBtn').addEventListener('click', async
 });
 
 async function tryBiometricUnlock(){
+  if(bioEnCours) return;
   const errEl = document.getElementById('lockBiometricError');
   errEl.textContent = '';
-  const ok = await verifyBiometric();
-  if(ok){
+  try{
     if(encKey){
-      // Verrouillage léger (inactivité) : la clé est toujours en mémoire, donc
-      // Face ID/empreinte suffit seul à rouvrir l'appli, sans redemander le code.
+      // Verrouillage automatique : la clé est toujours en mémoire, l'identité suffit.
+      if(!(await demanderBiometrie(biometricCredentialId, null))) throw new Error('refus');
       isLocked = false;
       document.getElementById('lockOverlay').classList.add('hidden');
       resetInactivityTimer();
       if(currentScreen !== 'list' && !currentRecord) switchScreen('list');
-    }else{
-      // Fermeture complète de l'application (contexte JS relancé à zéro) : la clé
-      // n'existe plus nulle part, y compris en mémoire — Face ID confirme l'identité
-      // mais ne peut techniquement pas se substituer au code dans ce cas précis.
-      errEl.textContent = "Identité confirmée — entrez votre code pour déchiffrer vos données.";
-      document.getElementById('lockInput').focus();
+      return;
     }
-  }else{
-    errEl.textContent = 'Échec — utilisez votre code d\'accès.';
-    document.getElementById('lockInput').focus();
+    // Après une fermeture complète : Face ID redonne la clé qui déverrouille la clé maîtresse.
+    const sel = await idbGet('meta', 'encSaltBio'), enveloppe = await idbGet('meta', 'encWrappedByBio');
+    const secret = lirePrf(await demanderBiometrie(biometricCredentialId, sel));
+    if(!secret) throw new Error('clé absente');
+    encKey = await importKeyRawB64((await decryptJSON(await clePrf(secret), enveloppe)).k);
+  }catch(e){
+    console.warn('biometrie', e);
+    errEl.textContent = (e && e.name === 'NotAllowedError')
+      ? 'Face ID / empreinte annulé ou refusé. Réessayez, ou entrez votre code.'
+      : `Face ID / empreinte indisponible (${(e && (e.name === 'Error' ? e.message : e.name)) || 'erreur'}). Entrez votre code.`;
+    return;
   }
+  isLocked = false;
+  document.getElementById('lockOverlay').classList.add('hidden');
+  document.getElementById('lockError').textContent = '';
+  document.getElementById('lockInput').value = '';
+  await finishUnlockedInit();
+}
+// Face ID activé avant cette version : il ne pouvait pas remplacer le code. On propose une fois de le refaire.
+async function proposerBiometrie(){
+  if(!biometricEnabled || biometricOuvre || currentScreen !== 'list' || isLocked) return;
+  try{
+    if(await idbGet('meta', 'biometriePropose')) return;
+    await idbPut('meta', true, 'biometriePropose');
+  }catch(e){ return; }
+  if(!(await showConfirm("Face ID / empreinte peut maintenant ouvrir l'application à la place du code.\n\nVoulez-vous l'activer ? Votre code reste valable."))) return;
+  try{
+    await registerBiometric();
+    await showAlert(texteBiometrie());
+  }catch(e){
+    await showAlert("L'activation n'a pas abouti. Vous pouvez réessayer dans Configuration : décochez puis recochez « Utiliser Face ID / empreinte ».");
+  }
+}
+function texteBiometrie(){
+  return biometricOuvre
+    ? "Activé : Face ID / empreinte ouvre l'application. Gardez votre code en mémoire, il reste nécessaire pour les sauvegardes."
+    : "Activé en partie : cet appareil ne permet pas d'ouvrir l'application sans le code. Face ID / empreinte servira seulement après un verrouillage automatique.";
 }
 document.getElementById('lockBiometricBtn').addEventListener('click', tryBiometricUnlock);
 
@@ -4856,10 +4921,11 @@ function setupLockScreen(){
   document.getElementById('lockPinBlock').classList.remove('hidden');
   const bioBtn = document.getElementById('lockBiometricBtn');
   const orEl = document.getElementById('lockOrPin');
-  if(biometricEnabled && biometricCredentialId){
+  // Bouton proposé seulement s'il peut ouvrir. Pas de lancement automatique : l'iPhone le refuse souvent sans appui.
+  document.getElementById('lockBiometricError').textContent = '';
+  if(biometricEnabled && biometricCredentialId && (encKey || biometricOuvre)){
     bioBtn.classList.remove('hidden');
     orEl.classList.remove('hidden');
-    tryBiometricUnlock();
   }else{
     bioBtn.classList.add('hidden');
     orEl.classList.add('hidden');
@@ -5016,7 +5082,7 @@ async function refreshBiometricConfigUI(){
     status.textContent = "Non disponible sur cet appareil ou ce navigateur.";
   }else{
     toggle.disabled = false;
-    status.textContent = biometricEnabled ? "Activé sur cet appareil." : "";
+    status.textContent = biometricEnabled ? texteBiometrie() : "";
   }
 }
 
@@ -5025,11 +5091,11 @@ document.getElementById('configBiometricToggle').addEventListener('change', asyn
   if(e.target.checked){
     try{
       await registerBiometric();
-      status.textContent = "Activé sur cet appareil.";
+      status.textContent = texteBiometrie();
       showToast('Face ID / empreinte activé');
     }catch(err){
       e.target.checked = false;
-      status.textContent = "Échec de l'activation — réessayez.";
+      status.textContent = "Échec de l'activation — réessayez." + (err && err.name ? ' (' + err.name + ')' : '');
     }
   }else{
     await disableBiometric();
@@ -5058,7 +5124,7 @@ if ('serviceWorker' in navigator) {
     majDerniereVerif = Date.now();
     if (!(await majDemander(sw))) return;
     majPrete = true;
-    const rienDeCommence = !encKey && !pendingResaLink
+    const rienDeCommence = !encKey && !bioEnCours && !pendingResaLink
       && !document.getElementById('lockInput').value && !document.getElementById('lockRecoveryInput').value;
     // Un seul rechargement automatique par minute au plus, pour ne jamais tourner en boucle.
     if (rienDeCommence && Date.now() - majLire() > 60000) {
