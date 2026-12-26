@@ -267,7 +267,7 @@
   .app-modal-overlay.hidden{display:none;}
   #appModalInput.hidden{display:none;}
   .app-modal-card{background:#fff;border-radius:var(--radius);padding:22px;max-width:340px;width:100%;}
-  .app-modal-message{font-size:14.5px;color:var(--text);white-space:pre-line;margin:0 0 18px;line-height:1.5;}
+  .app-modal-message{max-height:62vh;overflow-y:auto;-webkit-overflow-scrolling:touch;font-size:14.5px;color:var(--text);white-space:pre-line;margin:0 0 18px;line-height:1.5;}
   .app-modal-actions{display:flex;gap:10px;}
   .app-modal-actions button{flex:1;padding:12px;border-radius:10px;font-size:14.5px;font-weight:600;border:none;cursor:pointer;}
   .app-modal-actions.alert-only #appModalCancelBtn{display:none;}
@@ -469,7 +469,7 @@
       </div>
       <div class="help-block">
         <h3>2. Passer de l'entrée à la sortie</h3>
-        <p>En haut du formulaire, les boutons « État d'entrée » et « État de sortie » permettent de basculer entre les deux dans le même dossier. La première fois que vous ouvrez « État de sortie », les quantités de matériel prévues et les informations de clés sont automatiquement reprises de l'entrée, sans tout ressaisir. Pendant la sortie, l'état, les observations et les photos relevés à l'entrée sont rappelés sous chaque élément ; touchez une photo pour l'agrandir. La mention « Dégradé depuis l'entrée » s'affiche si l'état est moins bon. Ce rappel sert à comparer à l'écran : il n'apparaît pas dans le document exporté.</p>
+        <p>En haut du formulaire, les boutons « État d'entrée » et « État de sortie » permettent de basculer entre les deux dans le même dossier. La première fois que vous ouvrez « État de sortie », les quantités de matériel prévues et les informations de clés sont automatiquement reprises de l'entrée, sans tout ressaisir. La sortie a sa propre date et sa propre heure, ainsi que le nombre de clés et de badges rendus. Pendant la sortie, l'état, les observations et les photos relevés à l'entrée sont rappelés sous chaque élément ; touchez une photo pour l'agrandir. La mention « Dégradé depuis l'entrée » s'affiche si l'état est moins bon. Ce rappel sert à comparer à l'écran : il n'apparaît pas dans le document exporté.</p>
       </div>
       <div class="help-block">
         <h3>3. Remplir les sections</h3>
@@ -493,7 +493,7 @@
       </div>
       <div class="help-block">
         <h3>8. Terminer un état des lieux</h3>
-        <p>La saisie est enregistrée automatiquement au fur et à mesure (l'heure du dernier enregistrement s'affiche sous le titre) : si l'application se ferme en cours de route, le dossier se retrouve dans la liste. Appuyez sur <b>Terminer</b> quand vous avez fini. <b>Exporter / imprimer</b> ouvre un aperçu dans l'appli avec un bouton « ✕ Fermer » pour revenir, et un bouton « Imprimer / PDF ». <b>Partager</b> ouvre le menu de partage de l'appareil (Mail, Messages, AirDrop, Fichiers, WhatsApp...) avec le document complet en PDF et un résumé. Le code d'accès ou d'alarme n'y figure jamais.</p>
+        <p>La saisie est enregistrée automatiquement au fur et à mesure (l'heure du dernier enregistrement s'affiche sous le titre) : si l'application se ferme en cours de route, le dossier se retrouve dans la liste. Appuyez sur <b>Terminer</b> quand vous avez fini. À la clôture, l'application indique ce qui n'est pas renseigné ; vous pouvez alors compléter ou clôturer quand même. <b>Exporter / imprimer</b> ouvre un aperçu dans l'appli avec un bouton « ✕ Fermer » pour revenir, et un bouton « Imprimer / PDF ». <b>Partager</b> ouvre le menu de partage de l'appareil (Mail, Messages, AirDrop, Fichiers, WhatsApp...) avec le document complet en PDF et un résumé. Le code d'accès ou d'alarme n'y figure jamais.</p>
       </div>
       <div class="help-block">
         <h3>9. Retrouver un état des lieux</h3>
@@ -659,6 +659,13 @@
         <input type="date" id="f_date">
         <label>Heure</label>
         <input type="time" id="f_heure">
+        <div id="sortieDateGroup" class="rappel-bloc" style="display:none;margin:12px 0 4px;">
+          <label style="margin-top:0;">Date de l'état de sortie</label>
+          <input type="date" id="f_dateEdl">
+          <label>Heure de l'état de sortie</label>
+          <input type="time" id="f_heureEdl">
+          <button type="button" class="btn-secondary" id="sortieNowBtn" style="width:100%;margin-top:10px;padding:12px;border-radius:10px;font-size:14px;font-weight:600;">Mettre la date et l'heure actuelles</button>
+        </div>
         <label>Représentant de la commune</label>
         <input type="text" id="f_representant" placeholder="Nom du représentant">
         <label>Statut du dossier</label>
@@ -684,6 +691,15 @@
         <input type="number" id="f_cles" min="0">
         <label>Nombre de badges remis</label>
         <input type="number" id="f_badges" min="0">
+        <div id="clesRenduesGroup" class="rappel-bloc" style="display:none;margin:12px 0 4px;">
+          <div id="clesRappel"></div>
+          <label style="margin-top:0;">Nombre de clés rendues</label>
+          <input type="number" id="f_clesRendues" min="0">
+          <div class="ecart-slot" id="ecartCles"></div>
+          <label>Nombre de badges rendus</label>
+          <input type="number" id="f_badgesRendus" min="0">
+          <div class="ecart-slot" id="ecartBadges"></div>
+        </div>
         <label>Code d'accès / alarme communiqué</label>
         <input type="text" id="f_code">
         <p class="config-intro" style="margin:4px 0 0;">Visible uniquement dans l'application : le document exporté ou partagé indique seulement qu'un code a été communiqué.</p>
@@ -1731,8 +1747,8 @@ function uid(){ return 'edl_' + Date.now() + '_' + Math.random().toString(36).sl
 
 function blankPhase(){
   const p = {
-    etats:{}, photos:{}, fenetres:{}, materiel:{}, cles:{cles:'',badges:'',code:''},
-    obsGenerales:'', signatures:{commune:null, locataire:null},
+    etats:{}, photos:{}, fenetres:{}, materiel:{}, cles:{cles:'',badges:'',code:'',clesRendues:'',badgesRendus:''},
+    obsGenerales:'', signatures:{commune:null, locataire:null}, dateEdl:'', heureEdl:'',
     locked:false, lockedAt:null, version:1, history:[]
   };
   Object.keys(ROOMS).forEach(room=>{ p.photos[room] = []; });
@@ -1993,6 +2009,13 @@ function ensurePhaseShape(p, fill){
   if(!p.signatures) p.signatures = {commune:null, locataire:null};
   if(typeof p.locked !== 'boolean') p.locked = false;
   if(p.lockedAt === undefined) p.lockedAt = null;
+  // Champs de sortie ajoutés après coup : jamais dans un document déjà signé, qui reste tel quel.
+  if(!p.locked){
+    if(p.dateEdl === undefined) p.dateEdl = '';
+    if(p.heureEdl === undefined) p.heureEdl = '';
+    if(p.cles.clesRendues === undefined) p.cles.clesRendues = '';
+    if(p.cles.badgesRendus === undefined) p.cles.badgesRendus = '';
+  }
   if(typeof p.version !== 'number') p.version = 1;
   if(!Array.isArray(p.history)) p.history = [];
   return p;
@@ -2006,7 +2029,7 @@ function signedInfo(rec, withNames){
     infos: Object.assign({}, rec.infos),
     vaisselleIncluse: rec.vaisselleIncluse, salleGrandeIncluse: rec.salleGrandeIncluse, sallePetiteIncluse: rec.sallePetiteIncluse
   };
-  if(withNames){ d.communeName = communeName; d.salleName = salleName; }
+  if(withNames){ d.communeName = communeName; d.salleName = salleName; d.controleFenetres = true; }
   return d;
 }
 // Dossier tel qu'il doit être montré pour cette phase : valeurs signées si elle est verrouillée.
@@ -2148,6 +2171,8 @@ function countManquants(rec){
       if(qteManquante(m) > 0 && m.etat !== 'moyen' && m.etat !== 'mauvais') n++;
     });
   });
+  const so = rec.phases && rec.phases.sortie;
+  if(so && so.cles) n += (clesManquantes(so) > 0 ? 1 : 0) + (badgesManquants(so) > 0 ? 1 : 0);
   return n;
 }
 // Dossiers enregistrés avant cette version : leur résumé n'a pas encore le nombre d'articles
@@ -2871,6 +2896,41 @@ function fillInfoFields(){
   document.getElementById('f_badges').value = activePhase().cles.badges;
   document.getElementById('f_code').value = activePhase().cles.code;
   document.getElementById('f_obsGenerales').value = activePhase().obsGenerales;
+  const sortie = currentRecord.currentPhase === 'sortie';
+  document.getElementById('sortieDateGroup').style.display = sortie ? 'block' : 'none';
+  document.getElementById('clesRenduesGroup').style.display = sortie ? 'block' : 'none';
+  document.getElementById('f_dateEdl').value = activePhase().dateEdl || '';
+  document.getElementById('f_heureEdl').value = activePhase().heureEdl || '';
+  document.getElementById('f_clesRendues').value = activePhase().cles.clesRendues || '';
+  document.getElementById('f_badgesRendus').value = activePhase().cles.badgesRendus || '';
+  const e = entreeRef();
+  document.getElementById('clesRappel').innerHTML = e ? `<p class="rappel">À l'entrée : <b>${escapeHtml(e.cles.cles) || '—'}</b> clé(s) et <b>${escapeHtml(e.cles.badges) || '—'}</b> badge(s) remis.</p>` : '';
+  renderEcartCles();
+}
+// Clés et badges non rendus à la sortie (0 si tout est rendu ou si une quantité manque).
+function clesManquantes(p){ return qteManquante({ prevue:p.cles.cles, constatee:p.cles.clesRendues }); }
+function badgesManquants(p){ return qteManquante({ prevue:p.cles.badges, constatee:p.cles.badgesRendus }); }
+function renderEcartCles(){
+  const c = activePhase().cles;
+  const pastille = (remis, rendus, manque, mot)=>{
+    const a = parseFloat(remis), b = parseFloat(rendus);
+    if(isNaN(a) || isNaN(b)) return '';
+    if(manque) return `<span class="ecart ecart-bad">${manque} ${mot}${manque>1?'s':''}</span>`;
+    return b > a ? `<span class="ecart ecart-info">+${b-a} en trop</span>` : '<span class="ecart ecart-ok">Complet</span>';
+  };
+  document.getElementById('ecartCles').innerHTML = pastille(c.cles, c.clesRendues, clesManquantes(activePhase()), 'manquante');
+  document.getElementById('ecartBadges').innerHTML = pastille(c.badges, c.badgesRendus, badgesManquants(activePhase()), 'manquant');
+}
+function dateFr(d){ return /^\d{4}-\d\d-\d\d$/.test(d || '') ? d.split('-').reverse().join('/') : (d || ''); }
+// Date de l'état de sortie telle qu'imprimée ; null si le document ne connaît pas ce champ (ancien document signé).
+function dateSortieLabel(p, phaseName){
+  if(phaseName !== 'sortie' || p.dateEdl === undefined) return null;
+  return p.dateEdl || p.heureEdl ? (dateFr(p.dateEdl) + (p.heureEdl ? ' à ' + p.heureEdl : '')).trim() : 'non renseignée';
+}
+function clesRenduesLabel(p, phaseName){
+  if(phaseName !== 'sortie' || p.cles.clesRendues === undefined) return null;
+  const mc = clesManquantes(p), mb = badgesManquants(p);
+  return `Clés rendues : ${p.cles.clesRendues || '—'}${mc ? ` (${mc} manquante${mc>1?'s':''})` : ''} — Badges rendus : ${p.cles.badgesRendus || '—'}${mb ? ` (${mb} manquant${mb>1?'s':''})` : ''}`;
 }
 
 ['f_resaNum','f_nom','f_tel','f_objet','f_date','f_heure','f_representant'].forEach(id=>{
@@ -2881,8 +2941,19 @@ function fillInfoFields(){
   });
 });
 document.getElementById('f_statut').addEventListener('change', e=> currentRecord.infos.statut = e.target.value);
-document.getElementById('f_cles').addEventListener('input', e=> activePhase().cles.cles = e.target.value);
-document.getElementById('f_badges').addEventListener('input', e=> activePhase().cles.badges = e.target.value);
+document.getElementById('f_cles').addEventListener('input', e=>{ activePhase().cles.cles = e.target.value; renderEcartCles(); });
+document.getElementById('f_badges').addEventListener('input', e=>{ activePhase().cles.badges = e.target.value; renderEcartCles(); });
+document.getElementById('f_clesRendues').addEventListener('input', e=>{ activePhase().cles.clesRendues = e.target.value; renderEcartCles(); });
+document.getElementById('f_badgesRendus').addEventListener('input', e=>{ activePhase().cles.badgesRendus = e.target.value; renderEcartCles(); });
+['f_dateEdl','f_heureEdl'].forEach(id=>['input','change'].forEach(evt=>
+  document.getElementById(id).addEventListener(evt, e=>{ activePhase()[id.replace('f_','')] = e.target.value; })));
+document.getElementById('sortieNowBtn').addEventListener('click', ()=>{
+  const d = new Date(), z = n=> String(n).padStart(2,'0'), p = activePhase();
+  p.dateEdl = `${d.getFullYear()}-${z(d.getMonth()+1)}-${z(d.getDate())}`;
+  p.heureEdl = `${z(d.getHours())}:${z(d.getMinutes())}`;
+  document.getElementById('f_dateEdl').value = p.dateEdl;
+  document.getElementById('f_heureEdl').value = p.heureEdl;
+});
 document.getElementById('f_code').addEventListener('input', e=> activePhase().cles.code = e.target.value);
 document.getElementById('f_obsGenerales').addEventListener('input', e=> activePhase().obsGenerales = e.target.value);
 document.getElementById('f_salleGrandeIncluse').addEventListener('change', e=>{
@@ -3435,6 +3506,29 @@ document.getElementById('doneBtn').addEventListener('click', async ()=>{
   setTimeout(()=>switchScreen('list'), 400);
 });
 
+// Ce qui manque avant de clôturer : simple avertissement, l'agent peut clôturer quand même.
+function manquesAvantCloture(){
+  const m = [], i = currentRecord.infos, p = activePhase();
+  if(!communeName.trim()) m.push('Nom de la commune (dans Configuration)');
+  if(!i.nom.trim()) m.push('Nom du locataire');
+  if(!i.date) m.push('Date de la location');
+  if(!i.representant.trim()) m.push('Représentant de la commune');
+  roomsConfig.filter(rm=>isRoomIncluded(rm.key)).forEach(rm=>{
+    const items = p.etats[rm.key] || [], fait = items.filter(x=>x.etat).length;
+    if(fait < items.length) m.push(`${rm.label} : ${fait}/${items.length} éléments renseignés`);
+  });
+  const avecVaisselle = vaisselleActive && currentRecord.vaisselleIncluse !== false;
+  const arts = MATERIEL.filter(n=> avecVaisselle || !VAISSELLE_ITEMS.includes(n));
+  const faits = arts.filter(n=> p.materiel[n] && p.materiel[n].etat).length;
+  if(faits < arts.length) m.push(`Mobilier et matériel : ${faits}/${arts.length} articles renseignés`);
+  if(currentRecord.currentPhase === 'sortie'){
+    if(!p.dateEdl || !p.heureEdl) m.push("Date et heure de l'état de sortie");
+    if(parseFloat(p.cles.cles) > 0 && String(p.cles.clesRendues || '').trim() === '') m.push('Nombre de clés rendues');
+    if(parseFloat(p.cles.badges) > 0 && String(p.cles.badgesRendus || '').trim() === '') m.push('Nombre de badges rendus');
+  }
+  return m;
+}
+
 document.getElementById('clotureBtn').addEventListener('click', async ()=>{
   captureSignatures();
   if(!activePhase().signatures.commune || !activePhase().signatures.locataire){
@@ -3445,7 +3539,8 @@ document.getElementById('clotureBtn').addEventListener('click', async ()=>{
     await showAlert('Avant de clôturer la sortie, choisissez le statut du dossier ("Clôturé" ou "Litige en cours") dans la section "Informations générales".');
     return;
   }
-  const ok = await showConfirm("Clôturer définitivement ce document ?\n\nIl passera en lecture seule. Toute modification ultérieure nécessitera de créer une nouvelle version.");
+  const manques = manquesAvantCloture();
+  const ok = await showConfirm((manques.length ? "⚠️ DOCUMENT INCOMPLET\n\nIl manque :\n" + manques.map(x=>'• ' + x).join('\n') + "\n\nAppuyez sur Annuler pour compléter.\n\n" : '') + "Clôturer définitivement ce document ?\n\nIl passera en lecture seule. Toute modification ultérieure nécessitera de créer une nouvelle version.");
   if(!ok) return;
   activePhase().locked = true;
   activePhase().lockedAt = new Date().toISOString();
@@ -3471,6 +3566,7 @@ document.getElementById('newVersionBtn').addEventListener('click', async ()=>{
   delete phase.doc;   // la nouvelle version reprend les informations actuelles du dossier
   delete phase.cfg;   // la nouvelle version suit la configuration actuelle (l'ancienne garde la sienne dans l'historique)
   phase.version = newVersion;
+  ensurePhaseShape(phase);
   phase.signatures = { commune: null, locataire: null };
   const savedOk4 = await saveRecord(currentRecord);
   if(!savedOk4) return;   // reste sur le formulaire, l'alerte a déjà été affichée
@@ -3538,6 +3634,15 @@ function pdfFileBase(rec, phaseName){
 }
 
 // Le code d'accès ou d'alarme n'est jamais reproduit dans un document qui sort de l'appareil.
+// « Toutes en bon état » n'est affirmé que si la pièce a réellement été contrôlée. Les documents
+// signés avant cette règle gardent leur texte d'origine.
+function fenetresVidesLabel(p, room){
+  const items = p.etats[room] || [];
+  const nouvelleRegle = !p.locked || !!(p.doc && p.doc.controleFenetres);
+  return (nouvelleRegle && items.some(i=>!i.etat))
+    ? 'Fenêtres et portes-fenêtres : contrôle non renseigné.'
+    : 'Aucune fenêtre ou porte-fenêtre signalée (toutes en bon état).';
+}
 function codeCommuniqueLabel(p){
   return String((p.cles && p.cles.code) || '').trim() ? 'communiqué (non reproduit sur ce document)' : 'non communiqué';
 }
@@ -3564,7 +3669,7 @@ function buildExportHtml(rec, phaseName, phaseOverride){
       ? `<table><tr><th>Fenêtre / porte-fenêtre</th><th>État</th><th>Observations</th></tr>
          ${fenetresList.map(f=>`<tr><td>${escapeHtml(f.label)}</td><td>${etatLabel[f.etat]}</td><td>${escapeHtml(f.obs)}</td></tr>`).join('')}
          </table>`
-      : `<p><i>Aucune fenêtre ou porte-fenêtre signalée (toutes en bon état).</i></p>`) : '';
+      : `<p><i>${fenetresVidesLabel(p, roomKey)}</i></p>`) : '';
     return `
     <h3>${escapeHtml(title)}</h3>
     <table><tr><th>Élément</th><th>État</th><th>Observations</th></tr>
@@ -3621,6 +3726,7 @@ function buildExportHtml(rec, phaseName, phaseOverride){
     <table class="info-table">
       <tr><td class="label">Locataire</td><td>${escapeHtml(rec.infos.nom)}</td><td class="label">Téléphone</td><td>${escapeHtml(rec.infos.tel)}</td></tr>
       <tr><td class="label">Objet</td><td>${escapeHtml(rec.infos.objet)}</td><td class="label">Date</td><td>${escapeHtml(rec.infos.date)} ${rec.infos.heure?'à '+escapeHtml(rec.infos.heure):''}</td></tr>
+      ${dateSortieLabel(p, phaseName) !== null ? `<tr><td class="label">État de sortie réalisé le</td><td colspan="3">${escapeHtml(dateSortieLabel(p, phaseName))}</td></tr>` : ''}
       <tr><td class="label">Représentant de la commune</td><td colspan="3">${escapeHtml(rec.infos.representant)}</td></tr>
       ${(rec.infos.resaNum || rec.infos.resaSalles) ? `<tr><td class="label">Réservation</td><td>${escapeHtml(rec.infos.resaNum)}</td><td class="label">Salles louées</td><td>${escapeHtml(rec.infos.resaSalles)}</td></tr>` : ''}
     </table>
@@ -3634,6 +3740,7 @@ function buildExportHtml(rec, phaseName, phaseOverride){
     ${matHtml}
     <h3>Clés et accès</h3>
     <p>Clés remises : ${escapeHtml(p.cles.cles)} — Badges remis : ${escapeHtml(p.cles.badges)} — Code d'accès / alarme : ${codeCommuniqueLabel(p)}</p>
+    ${clesRenduesLabel(p, phaseName) !== null ? `<p>${escapeHtml(clesRenduesLabel(p, phaseName))}</p>` : ''}
     <h3>Observations générales</h3>
     <p>${escapeHtml(p.obsGenerales).replace(/\n/g,'<br>')||'—'}</p>
     ${sigHtml}
@@ -4066,9 +4173,9 @@ async function buildPdf(record, phaseName){
   y = Math.min(y, yd) - 6;
   cur.ops.push(`${NAVY} RG 2 w ${M} ${f(y)} m ${f(PW-M)} ${f(y)} l S`);
   y -= 10;
-  const date = /^\d{4}-\d\d-\d\d$/.test(rec.infos.date || '') ? rec.infos.date.split('-').reverse().join('/') : (rec.infos.date || '');
+  const date = dateFr(rec.infos.date), dateSortie = dateSortieLabel(p, phaseName);
   [['Locataire', rec.infos.nom], ['Téléphone', rec.infos.tel], ['Objet', rec.infos.objet],
-   ['Date', date + (rec.infos.heure ? ' à ' + rec.infos.heure : '')], ['Représentant de la commune', rec.infos.representant],
+   ['Date', date + (rec.infos.heure ? ' à ' + rec.infos.heure : '')], ...(dateSortie !== null ? [['État de sortie réalisé le', dateSortie]] : []), ['Représentant de la commune', rec.infos.representant],
    ...(rec.infos.resaSalles ? [['Salles louées', rec.infos.resaSalles]] : [])].forEach(([k,v])=>{
     need(14);
     draw(pdfEnc(k), M, y - 10, 10, false, GRIS);
@@ -4084,7 +4191,7 @@ async function buildPdf(record, phaseName){
     if(items.length) table(['Élément','État','Observations'], [0.4,0.14,0.46], items.map(i=>[i.name, et(i.etat), i.obs || '']));
     const fen = p.fenetres && p.fenetres[rm.key];
     if(fen && fen.length) table(['Fenêtre / porte-fenêtre','État','Observations'], [0.4,0.14,0.46], fen.map(w=>[w.label, et(w.etat), w.obs || '']));
-    else if(fen) text('Aucune fenêtre ou porte-fenêtre signalée (toutes en bon état).', { size:9, color:GRIS });
+    else if(fen) text(fenetresVidesLabel(p, rm.key), { size:9, color:GRIS });
     const photos = p.photos[rm.key] || [];
     const G = 10, LW = (CW - 2*G)/3, LH = 150;
     for(let i=0; i<photos.length; i+=3){
@@ -4119,6 +4226,7 @@ async function buildPdf(record, phaseName){
 
   title('Clés et accès');
   text(`Clés remises : ${p.cles.cles || '—'}   |   Badges remis : ${p.cles.badges || '—'}`);
+  if(clesRenduesLabel(p, phaseName) !== null) text(clesRenduesLabel(p, phaseName));
   text(`Code d'accès / alarme : ${codeCommuniqueLabel(p)}`);
   title('Observations générales');
   text(p.obsGenerales || '—');
@@ -4213,6 +4321,11 @@ document.getElementById('shareBtn').addEventListener('click', async ()=>{
     if(abime) parts.push(etatLabel[m.etat]);
     lignesPb.push(`- Matériel / ${name} : ${parts.join(', ')}${m.obs ? ' — ' + m.obs : ''}`);
   });
+  if(phaseName === 'sortie'){
+    const mc = clesManquantes(p), mb = badgesManquants(p);
+    if(mc) lignesPb.push(`- Clés : ${mc} manquante${mc>1?'s':''} (${p.cles.clesRendues} sur ${p.cles.cles})`);
+    if(mb) lignesPb.push(`- Badges : ${mb} manquant${mb>1?'s':''} (${p.cles.badgesRendus} sur ${p.cles.badges})`);
+  }
   const sujet = `${r.infos.resaNum ? r.infos.resaNum + ' — ' : ''}${r.edlNumber ? r.edlNumber + ' — ' : ''}État des lieux ${nomSalle} — ${r.infos.nom || 'sans nom'} (${phaseName==='entree'?'entrée':'sortie'})`;
   const corps = [
     `État des lieux — ${nomSalle || '[nom de la salle à renseigner]'} (Commune de ${nomCommune || '[à renseigner]'})`,
@@ -4221,10 +4334,11 @@ document.getElementById('shareBtn').addEventListener('click', async ()=>{
     `Locataire : ${r.infos.nom || ''}`,
     `Objet : ${r.infos.objet || ''}`,
     `Date : ${r.infos.date || ''} à ${r.infos.heure || ''}`,
+    dateSortieLabel(p, phaseName) !== null ? `État de sortie réalisé le : ${dateSortieLabel(p, phaseName)}` : '',
     `Représentant de la commune : ${r.infos.representant || ''}`,
     p.locked ? `🔒 Document verrouillé${p.lockedAt ? ' le ' + new Date(p.lockedAt).toLocaleDateString('fr-FR') : ''}${p.version>1 ? ' — Version ' + p.version : ''}` : (p.version>1 ? `Version ${p.version}` : ''),
     '',
-    lignesPb.length ? 'Points relevés (état moyen ou mauvais, matériel manquant) :' : 'Aucun point particulier relevé.',
+    lignesPb.length ? 'Points relevés (état moyen ou mauvais, matériel ou clés manquants) :' : 'Aucun point particulier relevé.',
     ...lignesPb,
     '',
     'Observations générales :',
