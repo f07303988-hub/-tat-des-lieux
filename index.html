@@ -161,6 +161,16 @@
   .fenetre-empty{font-size:13px;color:var(--muted);margin:4px 0 0;}
   .fen-del{flex:0 0 auto !important;padding:9px 12px !important;color:var(--bad) !important;border-color:var(--border) !important;background:#fff !important;}
 
+  .rappel{font-size:12.5px;color:var(--muted);margin:0 0 8px;line-height:1.4;overflow-wrap:anywhere;}
+  .rappel b{color:var(--text);}
+  .rappel .r-bon{color:#1F7A45;} .rappel .r-moyen{color:#8A6413;} .rappel .r-mauvais{color:var(--bad);}
+  .rappel-degrade{display:inline-block;font-size:11.5px;font-weight:700;padding:2px 8px;border-radius:20px;background:#FBE9E9;color:var(--bad);margin-left:6px;}
+  .rappel-bloc{background:#F1F4F8;border-radius:10px;padding:10px 12px;margin-bottom:12px;}
+  .rappel-bloc .photo-label{margin-bottom:8px;color:var(--navy);}
+  .rappel-bloc .rappel:last-child{margin-bottom:0;}
+  .rappel-photo{padding:0;background:#fff;cursor:pointer;pointer-events:auto;}
+  .rappel-zoom{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;background:#111;padding:8px;}
+  .rappel-zoom img{max-width:100%;max-height:100%;object-fit:contain;display:block;}
   .photo-section{border-top:1px solid var(--border);padding:14px 0 4px;margin-top:6px;}
   .photo-label{font-size:12.5px;color:var(--muted);font-weight:600;margin-bottom:8px;}
   .photo-grid{display:flex;flex-wrap:wrap;gap:8px;}
@@ -459,7 +469,7 @@
       </div>
       <div class="help-block">
         <h3>2. Passer de l'entrée à la sortie</h3>
-        <p>En haut du formulaire, les boutons « État d'entrée » et « État de sortie » permettent de basculer entre les deux dans le même dossier. La première fois que vous ouvrez « État de sortie », les quantités de matériel prévues et les informations de clés sont automatiquement reprises de l'entrée, sans tout ressaisir.</p>
+        <p>En haut du formulaire, les boutons « État d'entrée » et « État de sortie » permettent de basculer entre les deux dans le même dossier. La première fois que vous ouvrez « État de sortie », les quantités de matériel prévues et les informations de clés sont automatiquement reprises de l'entrée, sans tout ressaisir. Pendant la sortie, l'état, les observations et les photos relevés à l'entrée sont rappelés sous chaque élément ; touchez une photo pour l'agrandir. La mention « Dégradé depuis l'entrée » s'affiche si l'état est moins bon. Ce rappel sert à comparer à l'écran : il n'apparaît pas dans le document exporté.</p>
       </div>
       <div class="help-block">
         <h3>3. Remplir les sections</h3>
@@ -2571,6 +2581,71 @@ function updateProgress(room){
   if(el) el.textContent = `${done}/${items.length}`;
 }
 
+// --- Rappel de l'entrée pendant la sortie (consultation seule, rien n'est recopié) ---
+const RANG_ETAT = { bon:0, moyen:1, mauvais:2 };
+const NOM_ETAT = { bon:'Bon', moyen:'Moyen', mauvais:'Mauvais' };
+function entreeRef(){
+  return (currentRecord && currentRecord.currentPhase === 'sortie') ? (currentRecord.phases.entree || null) : null;
+}
+// Pièce exclue de l'entrée (ex. seule la petite salle avait été contrôlée) : pas de rappel.
+function entreeRefRoom(room){
+  const e = entreeRef();
+  if(!e) return null;
+  const v = docView(currentRecord, e);
+  if((room === 'grande' && v.salleGrandeIncluse === false) || (room === 'petite' && v.sallePetiteIncluse === false)) return null;
+  return e;
+}
+function rappelEtat(etat, obs){
+  const o = (obs || '').trim();
+  return (NOM_ETAT[etat] ? `<b class="r-${etat}">${NOM_ETAT[etat]}</b>` : 'état non renseigné') + (o ? ' — ' + escapeHtml(o) : '');
+}
+function rappelDegrade(avant, apres){
+  return (avant in RANG_ETAT && apres in RANG_ETAT && RANG_ETAT[apres] > RANG_ETAT[avant]) ? '<span class="rappel-degrade">Dégradé depuis l\'entrée</span>' : '';
+}
+function rappelElement(room, item){
+  const e = entreeRefRoom(room);
+  const avant = e && (e.etats[room] || []).find(i=>i.name === item.name);
+  return avant ? `<p class="rappel">À l'entrée : ${rappelEtat(avant.etat, avant.obs)}${rappelDegrade(avant.etat, item.etat)}</p>` : '';
+}
+function rappelFenetres(room){
+  const e = entreeRefRoom(room);
+  if(!e) return '';
+  const list = (e.fenetres && e.fenetres[room]) || [];
+  if(!list.length) return '<p class="rappel">À l\'entrée : aucune anomalie signalée.</p>';
+  const apres = activePhase().fenetres[room] || [];
+  return `<div class="rappel-bloc"><div class="photo-label">Déjà signalées à l'entrée</div>${list.map(f=>{
+    const a = apres.find(x=>x.label === f.label);
+    return `<p class="rappel"><b>${escapeHtml(f.label)}</b> : ${rappelEtat(f.etat, f.obs)}${a ? rappelDegrade(f.etat, a.etat) : ''}</p>`;
+  }).join('')}</div>`;
+}
+function rappelPhotos(room){
+  const e = entreeRefRoom(room);
+  if(!e) return '';
+  const photos = (e.photos && e.photos[room]) || [];
+  if(!photos.length) return '<p class="rappel">Aucune photo prise à l\'entrée.</p>';
+  return `<div class="rappel-bloc"><div class="photo-label">Photos prises à l'entrée (${photos.length}) — touchez pour agrandir</div><div class="photo-grid">${photos.map((p, i)=>{
+    const ts = typeof p === 'string' ? '' : photoTsLabel(p.ts);
+    return `<button type="button" class="photo-thumb rappel-photo" data-rappel-photo="${i}" aria-label="Agrandir la photo d'entrée ${i+1}"><img src="${typeof p === 'string' ? p : p.src}" alt="">${ts ? `<div class="photo-ts">${ts}</div>` : ''}</button>`;
+  }).join('')}</div></div>`;
+}
+function rappelMateriel(name){
+  const e = entreeRef();
+  const m = e && e.materiel[name];
+  if(!m) return '';
+  if(docView(currentRecord, e).vaisselleIncluse === false && VAISSELLE_ITEMS.includes(name)) return '';
+  const qte = String(m.constatee === undefined || m.constatee === null ? '' : m.constatee).trim();
+  return `<p class="rappel">À l'entrée : ${qte ? `<b>${escapeHtml(qte)}</b> constaté${parseFloat(qte)>1?'s':''}, ` : ''}${rappelEtat(m.etat, m.obs)}${rappelDegrade(m.etat, activePhase().materiel[name].etat)}</p>`;
+}
+function ouvrirPhotoEntree(photo){
+  const ov = document.createElement('div');
+  ov.className = 'export-overlay';
+  const ts = typeof photo === 'string' ? '' : photoTsLabel(photo.ts);
+  ov.innerHTML = `<div class="export-bar"><button type="button">✕ Fermer</button><span style="color:#fff;font-size:13px;align-self:center;">Entrée${ts ? ' — ' + ts : ''}</span></div>
+    <div class="rappel-zoom"><img src="${typeof photo === 'string' ? photo : photo.src}" alt="Photo prise à l'entrée"></div>`;
+  ov.addEventListener('click', ()=> ov.remove());
+  document.body.appendChild(ov);
+}
+
 function renderRoom(room){
   const el = document.getElementById('body-'+room);
   const roomItems = activePhase().etats[room];
@@ -2581,6 +2656,7 @@ function renderRoom(room){
     const showObs = item.etat==='moyen' || item.etat==='mauvais' || (item.obs && item.obs.trim());
     return `<div class="elem-row">
       <div class="elem-name">${escapeHtml(item.name)}</div>
+      ${rappelElement(room, item)}
       <div class="state-btns">
         <button type="button" data-room="${room}" data-idx="${idx}" data-val="bon" class="${item.etat==='bon'?'sel-bon':''}">Bon</button>
         <button type="button" data-room="${room}" data-idx="${idx}" data-val="moyen" class="${item.etat==='moyen'?'sel-moyen':''}">Moyen</button>
@@ -2591,10 +2667,17 @@ function renderRoom(room){
   }).join('')
   + (WINDOW_CONFIG[room] ? `<div class="fenetre-section" id="fenetres-${room}"></div>` : '')
   + `<div class="photo-section">
+      ${rappelPhotos(room)}
       <div class="photo-label">Photos des dégradations constatées</div>
       <div class="photo-grid" id="photos-${room}"></div>
     </div>`;
   const rasBtn = el.querySelector('[data-ras-room]');
+  el.querySelectorAll('[data-rappel-photo]').forEach(btn=>{
+    btn.addEventListener('click', ()=>{
+      const e = entreeRefRoom(room);
+      if(e && e.photos[room][+btn.dataset.rappelPhoto]) ouvrirPhotoEntree(e.photos[room][+btn.dataset.rappelPhoto]);
+    });
+  });
   if(rasBtn) rasBtn.addEventListener('click', async ()=>{
     const items = activePhase().etats[room];
     // Reclic quand tout est déjà "Bon" -> on annule le R.A.S. (retour à vide) au lieu de le réappliquer.
@@ -2658,7 +2741,7 @@ function renderFenetres(room){
          <button type="button" data-add-fenetre="${room}">+ Signaler</button>
        </div>`
     : (list.length ? '<p class="fenetre-empty">Toutes les fenêtres et portes-fenêtres ont été signalées.</p>' : '');
-  wrap.innerHTML = `<div class="fenetre-label">Fenêtres / portes-fenêtres avec anomalie<span class="fenetre-hint">(non listées ci-dessous = en bon état)</span></div>${listHtml}${selectHtml}`;
+  wrap.innerHTML = `<div class="fenetre-label">Fenêtres / portes-fenêtres avec anomalie<span class="fenetre-hint">(non listées ci-dessous = en bon état)</span></div>${rappelFenetres(room)}${listHtml}${selectHtml}`;
 
   const addBtn = wrap.querySelector('[data-add-fenetre]');
   if(addBtn){
@@ -2719,6 +2802,7 @@ function renderMateriel(){
     const m = activePhase().materiel[name];
     return `<div class="mat-row">
       <div class="mat-name">${escapeHtml(name)}</div>
+      <div data-rappel-mat="${escapeHtml(name)}">${rappelMateriel(name)}</div>
       <div class="mat-grid">
         <div><label>Qté prévue</label><input type="number" min="0" data-mat="${escapeHtml(name)}" data-f="prevue" value="${escapeHtml(m.prevue)}"></div>
         <div><label>Qté constatée</label><input type="number" min="0" data-mat="${escapeHtml(name)}" data-f="constatee" value="${escapeHtml(m.constatee)}"></div>
@@ -2751,7 +2835,11 @@ function renderMateriel(){
         const slot = el.querySelector(`[data-ecart-slot="${inp.dataset.mat}"]`);
         if(slot) slot.innerHTML = ecartLabel(inp.dataset.mat);
       }
-      if(inp.dataset.f === 'etat') updateGlobalProgress();
+      if(inp.dataset.f === 'etat'){
+        const rap = inp.closest('.mat-row').querySelector('[data-rappel-mat]');
+        if(rap) rap.innerHTML = rappelMateriel(inp.dataset.mat);
+        updateGlobalProgress();
+      }
     };
     inp.addEventListener('input', update);
     inp.addEventListener('change', update);
