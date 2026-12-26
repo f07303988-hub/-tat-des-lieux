@@ -553,7 +553,7 @@
       </div>
       <div class="help-block">
         <h3>11. Code d'accès et sécurité</h3>
-        <p>Le code à 6 chiffres demandé à l'ouverture n'est pas qu'un simple verrou : vos données (noms, téléphones, photos, signatures) sont réellement chiffrées avec. <b>Sans ce code, personne ne peut les lire — y compris vous.</b> Dans Configuration, générez un <b>code de récupération</b> (24 caractères, imprimable) et conservez-le ailleurs que sur ce téléphone : c'est le seul moyen de tout récupérer si le code du quotidien est oublié. Sur l'écran de verrouillage, le lien « Code oublié ? » permet de l'utiliser. Vous pouvez aussi régler un <b>verrouillage automatique</b> après quelques minutes d'inactivité (Configuration) : un bandeau vous prévient juste avant qu'il ne se déclenche ; Face ID/empreinte suffit ensuite à rouvrir l'écran verrouillé. Après une fermeture complète, il ouvre aussi l'application sur les appareils récents ; sinon, le code est demandé. Si l'application est ouverte avec Face ID, le code est demandé au moment de la sauvegarde.</p>
+        <p>L'application s'ouvre dès le sixième chiffre du code. Ce code n'est pas qu'un simple verrou : vos données (noms, téléphones, photos, signatures) sont réellement chiffrées avec. <b>Sans ce code, personne ne peut les lire — y compris vous.</b> Dans Configuration, générez un <b>code de récupération</b> (24 caractères, imprimable) et conservez-le ailleurs que sur ce téléphone : c'est le seul moyen de tout récupérer si le code du quotidien est oublié. Sur l'écran de verrouillage, le lien « Code oublié ? » permet de l'utiliser. Vous pouvez aussi régler un <b>verrouillage automatique</b> après quelques minutes d'inactivité (Configuration) : un bandeau vous prévient juste avant qu'il ne se déclenche ; Face ID/empreinte suffit ensuite à rouvrir l'écran verrouillé. Après une fermeture complète, il ouvre aussi l'application sur les appareils récents ; sinon, le code est demandé. Si l'application est ouverte avec Face ID, le code est demandé au moment de la sauvegarde.</p>
       </div>
       <div class="help-block">
         <h3>12. Sauvegarder vos données</h3>
@@ -4778,7 +4778,14 @@ async function forceNewUserPin(){
   await showAlert("Nouveau code d'accès enregistré." + (aRecup ? "" : "\n\nImportant : sans ce code, les données sont définitivement illisibles. Créez maintenant un code de récupération dans Configuration (⚙) et imprimez-le."));
 }
 
+// Le code est vérifié dès le sixième chiffre ; le bouton et la touche Entrée restent utilisables.
+let unlockEnCours = false;
 async function tryUnlock(){
+  if(unlockEnCours) return;
+  unlockEnCours = true;
+  try{ await verifierCode(); }finally{ unlockEnCours = false; }
+}
+async function verifierCode(){
   const input = document.getElementById('lockInput');
   const err = document.getElementById('lockError');
   const candidate = input.value;
@@ -4786,19 +4793,27 @@ async function tryUnlock(){
     err.textContent = 'Le code doit contenir 6 chiffres';
     return;
   }
+  err.textContent = '';
+  let cle;
   try{
-    encKey = await unlockWithPin(candidate);
-    currentPinPlaintext = candidate;
-    isLocked = false;
-    document.getElementById('lockOverlay').classList.add('hidden');
-    err.textContent = '';
-    input.value = '';
-    await finishUnlockedInit();
+    cle = await unlockWithPin(candidate);
   }catch(e){
     err.textContent = 'Code incorrect';
     input.value = '';
     input.focus();
+    return;
   }
+  encKey = cle;
+  currentPinPlaintext = candidate;
+  isLocked = false;
+  document.getElementById('lockOverlay').classList.add('hidden');
+  input.value = '';
+  input.blur();   // referme le clavier du téléphone
+  // Le code est accepté : la suite (fenêtres éventuelles) ne doit pas bloquer un prochain déverrouillage.
+  finishUnlockedInit().catch(e=>{
+    console.error('finishUnlockedInit', e);
+    showAlert("Le code est bon, mais l'application n'a pas pu charger toutes les données. Fermez-la complètement, puis rouvrez-la.");
+  });
 }
 document.getElementById('lockUnlockBtn').addEventListener('click', tryUnlock);
 document.getElementById('lockInput').addEventListener('keydown', (e)=>{
@@ -4806,6 +4821,7 @@ document.getElementById('lockInput').addEventListener('keydown', (e)=>{
 });
 document.getElementById('lockInput').addEventListener('input', (e)=>{
   e.target.value = e.target.value.replace(/\D/g,'').slice(0,6);
+  if(e.target.value.length === 6) tryUnlock();
 });
 
 document.getElementById('lockForgotBtn').addEventListener('click', ()=>{
