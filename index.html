@@ -218,6 +218,17 @@
   }
   .mat-row:first-child{border-top:none;padding-top:4px;}
   .mat-row .mat-name{font-weight:600;font-size:14px;margin-bottom:8px;}
+  .mat-row{padding:0;}
+  .mat-head{display:flex;align-items:center;gap:8px;width:100%;min-height:48px;padding:8px 0;border:none;background:none;text-align:left;font-family:inherit;color:var(--text);cursor:pointer;pointer-events:auto;}
+  .mat-head .mat-name{flex:1;min-width:0;margin:0 !important;overflow-wrap:anywhere;}
+  .mat-resume{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:5px;font-size:12.5px;color:var(--muted);max-width:62%;}
+  .mat-resume .qte{font-weight:700;color:var(--text);white-space:nowrap;}
+  .mat-resume .rappel-degrade{margin-left:0;}
+  .mat-etat .r-bon{color:#1F7A45;} .mat-etat .r-moyen{color:#8A6413;} .mat-etat .r-mauvais{color:var(--bad);}
+  .mat-chev{flex:none;color:var(--muted);transition:transform .15s;}
+  .mat-row.ouvert .mat-chev{transform:rotate(180deg);}
+  .mat-corps{display:none;padding:2px 0 14px;}
+  .mat-row.ouvert .mat-corps{display:block;}
   .mat-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;}
   .mat-grid label{margin:0 0 4px;}
   .vaisselle-toggle{padding-bottom:14px;margin-bottom:10px;border-bottom:1px solid var(--border);}
@@ -487,7 +498,7 @@
       </div>
       <div class="help-block">
         <h3>6. Mobilier et matériel</h3>
-        <p>Indiquez la quantité prévue et la quantité constatée pour chaque objet (tables, chaises, vaisselle...). Un écart s'affiche automatiquement s'il manque des éléments, et le dossier apparaît alors dans « Avec points signalés ».</p>
+        <p>Chaque article tient sur une ligne : touchez-le pour noter la quantité constatée, l'état ou une observation. Après avoir vérifié le matériel, le bouton <b>Tout est complet et en bon état</b> remplit d'un coup les articles encore vides, sans toucher à ce que vous avez déjà saisi ; corrigez ensuite les exceptions. Il utilise les quantités prévues, à renseigner une fois dans Configuration (case « Qté »). À la sortie, la quantité prévue est celle comptée à l'entrée. Un écart s'affiche automatiquement s'il manque des éléments, et le dossier apparaît alors dans « Avec points signalés ».</p>
       </div>
       <div class="help-block">
         <h3>7. Signatures</h3>
@@ -1775,12 +1786,16 @@ function activePhase(){
   return currentRecord.phases[currentRecord.currentPhase];
 }
 
+function quantiteSaisie(v){ return !isNaN(parseFloat(v)); }
+
 function ensurePhase(rec, name){
   if(!rec.phases[name]){
     const p = blankPhase();
     if(name==='sortie' && rec.phases.entree){
       Object.keys(p.materiel).forEach(k=>{
-        if(rec.phases.entree.materiel[k]) p.materiel[k].prevue = rec.phases.entree.materiel[k].prevue;
+        // Ce qui était réellement là à l'entrée fait référence (98 chaises comptées sur 100 : on en attend 98).
+        const e = rec.phases.entree.materiel[k];
+        if(e) p.materiel[k].prevue = quantiteSaisie(e.constatee) ? e.constatee : e.prevue;
       });
       p.cles = Object.assign({}, rec.phases.entree.cles);
     }
@@ -2817,7 +2832,52 @@ function ecartLabel(name){
   return `<span class="ecart ecart-info">+${ecart} en trop</span>`;
 }
 
+// --- Matériel : articles repliés sur une ligne et remplissage en un appui ---
+let matOuverts = new Set(), matOuvertsCle = '', matRemplis = null;
+function resumeMateriel(name){
+  const m = activePhase().materiel[name], e = entreeRef();
+  const q = [m.prevue, m.constatee].map(v=> quantiteSaisie(v) ? escapeHtml(v) : '—');
+  const etat = NOM_ETAT[m.etat] ? `<span class="mat-etat"><b class="r-${m.etat}">${NOM_ETAT[m.etat]}</b></span>` : '';
+  const vide = !quantiteSaisie(m.prevue) && !quantiteSaisie(m.constatee);
+  const manque = qteManquante(m) ? ecartLabel(name) : '';
+  const degrade = e && e.materiel[name] ? rappelDegrade(e.materiel[name].etat, m.etat) : '';
+  if(vide && !etat) return 'À compléter';
+  return `${vide ? '' : `<span class="qte">${q[1]} / ${q[0]}</span>`}${etat || 'état à noter'}${manque}${degrade}`;
+}
+function articlesVisibles(){
+  const avec = vaisselleActive && docView(currentRecord, activePhase()).vaisselleIncluse !== false;
+  return MATERIEL.filter(n=> avec || !VAISSELLE_ITEMS.includes(n));
+}
+// Remplit seulement ce qui est vide : une quantité ou un état déjà saisi n'est jamais écrasé.
+function remplirMaterielComplet(){
+  const p = activePhase(), e = entreeRef(), avant = {};
+  let aCompter = 0;
+  articlesVisibles().forEach(name=>{
+    const m = p.materiel[name], copie = Object.assign({}, m);
+    if(!quantiteSaisie(m.constatee)){
+      const em = e && e.materiel[name];
+      if(em && quantiteSaisie(em.constatee)) m.prevue = em.constatee;
+      if(!quantiteSaisie(m.prevue)){ aCompter++; matOuverts.add(name); return; }
+      m.constatee = m.prevue;
+    }
+    if(!m.etat) m.etat = 'bon';
+    if(JSON.stringify(m) !== JSON.stringify(copie)) avant[name] = { avant: copie, apres: JSON.stringify(m) };
+  });
+  matRemplis = Object.keys(avant).length ? { phase: p, items: avant } : null;
+  return aCompter;
+}
+function annulerRemplissage(){
+  const p = activePhase();
+  Object.entries(matRemplis.items).forEach(([name, x])=>{
+    // Un article corrigé depuis par l'agent est laissé tel quel
+    if(p.materiel[name] && JSON.stringify(p.materiel[name]) === x.apres) p.materiel[name] = x.avant;
+  });
+  matRemplis = null;
+}
+
 function renderMateriel(){
+  const cle = currentRecord.id + '|' + currentRecord.currentPhase;
+  if(cle !== matOuvertsCle){ matOuverts = new Set(); matOuvertsCle = cle; matRemplis = null; }
   const el = document.getElementById('body-materiel');
   // Le choix Avec/Sans vaisselle n'existe QUE si la salle autorise la vaisselle
   // (paramètre de Configuration). Sinon : aucun choix affiché, et les articles de
@@ -2834,8 +2894,13 @@ function renderMateriel(){
     const isVaisselle = VAISSELLE_ITEMS.includes(name);
     if(isVaisselle && !inclus) return '';
     const m = activePhase().materiel[name];
-    return `<div class="mat-row">
-      <div class="mat-name">${escapeHtml(name)}</div>
+    return `<div class="mat-row${matOuverts.has(name)?' ouvert':''}">
+      <button type="button" class="mat-head" data-mat-head="${escapeHtml(name)}" aria-expanded="${matOuverts.has(name)}">
+        <span class="mat-name">${escapeHtml(name)}</span>
+        <span class="mat-resume">${resumeMateriel(name)}</span>
+        <span class="mat-chev" aria-hidden="true">▾</span>
+      </button>
+      <div class="mat-corps">
       <div data-rappel-mat="${escapeHtml(name)}">${rappelMateriel(name)}</div>
       <div class="mat-grid">
         <div><label>Qté prévue</label><input type="number" min="0" data-mat="${escapeHtml(name)}" data-f="prevue" value="${escapeHtml(m.prevue)}"></div>
@@ -2851,9 +2916,28 @@ function renderMateriel(){
       </select>
       <label>Observations</label>
       <textarea data-mat="${escapeHtml(name)}" data-f="obs">${escapeHtml(m.obs)}</textarea>
+      </div>
     </div>`;
   }).join('');
-  el.innerHTML = toggleHtml + rowsHtml;
+  const peutAnnuler = !!(matRemplis && matRemplis.phase === activePhase());
+  const remplirHtml = `<button type="button" class="btn-secondary ras-btn${peutAnnuler?' ras-btn-active':''}" id="matRemplirBtn">${peutAnnuler ? '↺ Annuler le remplissage' : 'Tout est complet et en bon état'}</button>
+    <p class="config-intro" style="margin:0 0 8px;">Constatée / prévue — touchez un article pour le modifier.</p>`;
+  el.innerHTML = toggleHtml + remplirHtml + rowsHtml;
+  document.getElementById('matRemplirBtn').addEventListener('click', ()=>{
+    if(peutAnnuler){ annulerRemplissage(); renderMateriel(); updateGlobalProgress(); return; }
+    const reste = remplirMaterielComplet();
+    renderMateriel();
+    updateGlobalProgress();
+    showToast(reste ? `${reste} article${reste>1?'s':''} sans quantité prévue : à compter` : 'Matériel rempli');
+  });
+  el.querySelectorAll('[data-mat-head]').forEach(btn=>{
+    btn.addEventListener('click', ()=>{
+      const n = btn.dataset.matHead, ouvrir = !matOuverts.has(n);
+      if(ouvrir) matOuverts.add(n); else matOuverts.delete(n);
+      btn.closest('.mat-row').classList.toggle('ouvert', ouvrir);
+      btn.setAttribute('aria-expanded', ouvrir);
+    });
+  });
   if(vaisselleActive){
     document.getElementById('btnVaisselleAvec').addEventListener('click', ()=>{
       currentRecord.vaisselleIncluse = true; renderMateriel(); updateGlobalProgress();
@@ -2869,6 +2953,7 @@ function renderMateriel(){
         const slot = el.querySelector(`[data-ecart-slot="${inp.dataset.mat}"]`);
         if(slot) slot.innerHTML = ecartLabel(inp.dataset.mat);
       }
+      inp.closest('.mat-row').querySelector('.mat-resume').innerHTML = resumeMateriel(inp.dataset.mat);
       if(inp.dataset.f === 'etat'){
         const rap = inp.closest('.mat-row').querySelector('[data-rappel-mat]');
         if(rap) rap.innerHTML = rappelMateriel(inp.dataset.mat);
