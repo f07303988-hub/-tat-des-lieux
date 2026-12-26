@@ -13,7 +13,7 @@
  * (le Cache Storage est partagé par tout le domaine, par ex. github.io).
  */
 const CACHE_PREFIX = 'edl-numerique-shell-';
-const CACHE = CACHE_PREFIX + 'v19';
+const CACHE = CACHE_PREFIX + 'v20';
 const SHELL_KEY = './index.html';
 const OPTIONAL = ['./', './manifest.json', './icon-192.png', './icon-512.png', './icon-maskable-512.png'];
 
@@ -21,6 +21,7 @@ self.addEventListener('install', (event) => {
   event.waitUntil((async () => {
     const cache = await caches.open(CACHE);
     await cache.add(new Request(SHELL_KEY, { cache: 'reload' })); // indispensable (contourne le cache HTTP)
+    if (self.registration.active) await cache.put(DATE_KEY, new Response(String(Date.now()))); // remplacement : les pages ouvertes sont plus anciennes
     await Promise.all(OPTIONAL.map((u) => cache.add(u).catch(() => {}))); // au mieux
     await self.skipWaiting();
   })());
@@ -36,8 +37,10 @@ self.addEventListener('activate', (event) => {
   })());
 });
 
-// Télécharge index.html, le compare à la copie locale et la remplace s'il a changé.
-// Renvoie true si une nouvelle version vient d'être enregistrée.
+// Télécharge index.html, le compare à la copie locale et la remplace s'il a changé, en notant
+// l'heure (DATE_KEY). Une page ouverte avant cette heure affiche donc une ancienne version : ce
+// repère reste juste même si le téléphone arrête puis relance ce service worker.
+const DATE_KEY = './__date-version';
 async function mettreAJour() {
   const cache = await caches.open(CACHE);
   const res = await fetch(new Request(SHELL_KEY, { cache: 'no-cache' }));
@@ -46,21 +49,26 @@ async function mettreAJour() {
   // Page de connexion d'un wifi public ou fichier incomplet : on garde la version actuelle.
   if (!neuf.includes('id="lockOverlay"') || !neuf.trimEnd().endsWith('</html>')) return false;
   const actuel = await cache.match(SHELL_KEY);
-  if (actuel && (await actuel.text()) === neuf) return false;
+  if (actuel && (await actuel.text()) === neuf) return true;
   await cache.put(SHELL_KEY, res);
+  await cache.put(DATE_KEY, new Response(String(Date.now())));
   return true;
 }
-
-// Résultat de la vérification lancée à l'ouverture de chaque page, pour pouvoir lui répondre.
-const verifications = new Map();
+// Une seule vérification à la fois. Renvoie true si la vérification a pu se faire.
+let enCours = null;
+function verifier() {
+  if (!enCours) enCours = mettreAJour().catch(() => false).finally(() => { enCours = null; });
+  return enCours;
+}
 
 self.addEventListener('message', (event) => {
   if (!event.data || event.data.type !== 'verifier-maj' || !event.ports[0]) return;
-  const id = event.source && event.source.id;
-  const cle = verifications.has(id) ? id : 'sans-id';
-  const enCours = verifications.get(cle) || mettreAJour().catch(() => false);
-  verifications.delete(cle);
-  event.waitUntil(enCours.then((maj) => event.ports[0].postMessage({ maj })));
+  event.waitUntil((async () => {
+    const ok = await verifier();
+    const date = await (await caches.open(CACHE)).match(DATE_KEY);
+    const enregistree = date ? Number(await date.text()) : 0;
+    event.ports[0].postMessage({ ok, maj: !!event.data.depuis && enregistree > event.data.depuis });
+  })());
 });
 
 self.addEventListener('fetch', (event) => {
@@ -76,10 +84,7 @@ self.addEventListener('fetch', (event) => {
       if (!copie) return fetch(req);
       return copie;
     })());
-    const verif = new Promise((ok) => setTimeout(ok, 50)).then(mettreAJour).catch(() => false);
-    if (verifications.size > 20) verifications.clear();
-    verifications.set(event.resultingClientId || 'sans-id', verif);
-    event.waitUntil(verif);
+    event.waitUntil(new Promise((ok) => setTimeout(ok, 50)).then(verifier));
     return;
   }
 

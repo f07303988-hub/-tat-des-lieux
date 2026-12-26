@@ -495,7 +495,7 @@
       </label>
       <button type="button" class="btn-backup" id="repairIndexBtn" style="margin-top:8px;">Vérifier l'intégrité de la liste</button>
     </div>
-    <p class="app-footer">Application conçue par François Liéveaux — 06 68 17 04 33 — lieveaux@aol.com</p>
+    <p class="app-footer">Application conçue par François Liéveaux — 06 68 17 04 33 — lieveaux@aol.com<br>Version <span data-version></span></p>
   </div>
 
   <!-- ÉCRAN AIDE -->
@@ -567,6 +567,8 @@
         <h3>Dernières nouveautés</h3>
         <p>À chaque mise à jour importante, une fenêtre présente les nouveautés une seule fois.</p>
         <p>Les mises à jour s'installent d'elles-mêmes à l'ouverture, avec une connexion internet. Si l'application est déjà ouverte, un bandeau vert les propose sur l'écran d'accueil : vos dossiers sont conservés.</p>
+        <p>Version installée : <b data-version></b></p>
+        <button type="button" class="btn-secondary" id="majChercherBtn" style="width:100%;padding:12px;border-radius:10px;font-size:14px;font-weight:600;margin-bottom:10px;">Rechercher une mise à jour</button>
         <button type="button" class="btn-secondary" id="nouvRevoirBtn" style="width:100%;padding:12px;border-radius:10px;font-size:14px;font-weight:600;">Revoir les nouveautés</button>
       </div>
       <div class="help-block">
@@ -4676,6 +4678,9 @@ document.getElementById('resaLinkBtn').addEventListener('click', async ()=>{
 // --- Fenêtre des nouveautés, affichée une seule fois par appareil après une mise à jour ---
 // Pour annoncer une nouvelle mise à jour : changer 'id' (n'importe quel texte jamais utilisé),
 // 'date' et 'points'. Sans changement d'id, la fenêtre ne réapparaît pas.
+// Numéro affiché en bas de l'accueil et dans l'aide : à changer à chaque publication.
+const APP_VERSION = '26/12/2026 — 11';
+document.querySelectorAll('[data-version]').forEach(el=>{ el.textContent = APP_VERSION; });
 const NOUVEAUTES = {
   id: '2026-12-26',
   date: 'Mise à jour du 26 décembre 2026',
@@ -5125,31 +5130,49 @@ if ('serviceWorker' in navigator) {
   // À l'ouverture et au retour dans l'application, on demande au service worker si une nouvelle
   // version a été publiée. Si le code n'a pas encore été tapé, la page se recharge aussitôt.
   // Sinon un bandeau le propose sur l'écran d'accueil : une saisie n'est jamais interrompue.
-  const MAJ_INTERVALLE_MS = 10 * 60 * 1000;
+  const MAJ_INTERVALLE_MS = 2 * 60 * 1000;
   let majDerniereVerif = 0, majPrete = false;
   const majLire = () => { try { return Number(sessionStorage.getItem('edl_maj_auto')) || 0; } catch (e) { return Date.now(); } };
-  const majDemander = (sw) => new Promise((resolve) => {
-    const canal = new MessageChannel();
-    const fin = setTimeout(() => resolve(false), 20000);
-    canal.port1.onmessage = (e) => { clearTimeout(fin); resolve(!!(e.data && e.data.maj)); };
-    sw.postMessage({ type: 'verifier-maj' }, [canal.port2]);
-  });
-  const majVerifier = async () => {
-    const sw = navigator.serviceWorker.controller;
-    if (!sw || majPrete || navigator.onLine === false || Date.now() - majDerniereVerif < MAJ_INTERVALLE_MS) return;
+  // On envoie l'heure d'ouverture de cette page : le service worker sait quand il a enregistré la
+  // dernière version, donc si cette page est plus ancienne. Réponse : { ok, maj }.
+  const majDemander = async () => {
+    const reg = await Promise.race([navigator.serviceWorker.ready, new Promise((r) => setTimeout(r, 8000))]);
+    const sw = navigator.serviceWorker.controller || (reg && reg.active);
+    if (!sw) return { ok: false, maj: false };
+    return new Promise((resolve) => {
+      const canal = new MessageChannel();
+      const fin = setTimeout(() => resolve({ ok: false, maj: false }), 20000);
+      canal.port1.onmessage = (e) => { clearTimeout(fin); resolve(e.data || { ok: false, maj: false }); };
+      sw.postMessage({ type: 'verifier-maj', depuis: performance.timeOrigin }, [canal.port2]);
+    });
+  };
+  const majRienEnCours = () => (!encKey || (isLocked && currentScreen === 'list')) && !bioEnCours && !pendingResaLink
+    && !document.getElementById('lockInput').value && !document.getElementById('lockRecoveryInput').value;
+  const majVerifier = async (forcer) => {
+    if (majPrete) return 'prete';
+    if (navigator.onLine === false) return 'hors-ligne';
+    if (!forcer && Date.now() - majDerniereVerif < MAJ_INTERVALLE_MS) return 'attente';
     majDerniereVerif = Date.now();
-    if (!(await majDemander(sw))) return;
+    const rep = await majDemander();
+    if (!rep.maj) return rep.ok ? 'a-jour' : 'hors-ligne';
     majPrete = true;
-    const rienDeCommence = !encKey && !bioEnCours && !pendingResaLink
-      && !document.getElementById('lockInput').value && !document.getElementById('lockRecoveryInput').value;
+    document.getElementById('majBandeau').classList.remove('hidden');
     // Un seul rechargement automatique par minute au plus, pour ne jamais tourner en boucle.
-    if (rienDeCommence && Date.now() - majLire() > 60000) {
+    if (majRienEnCours() && Date.now() - majLire() > 60000) {
       try { sessionStorage.setItem('edl_maj_auto', String(Date.now())); } catch (e) {}
       location.reload();
-      return;
     }
-    document.getElementById('majBandeau').classList.remove('hidden');
+    return 'prete';
   };
+  document.getElementById('majChercherBtn').addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    btn.disabled = true; btn.textContent = 'Recherche en cours…';
+    const etat = await majVerifier(true);
+    btn.disabled = false; btn.textContent = 'Rechercher une mise à jour';
+    if (etat === 'prete') {
+      if (await showConfirm("Une nouvelle version est prête.\n\nL'installer maintenant ? Votre code sera redemandé.")) location.reload();
+    } else await showAlert(etat === 'a-jour' ? 'Vous avez la dernière version.' : "Impossible de vérifier : pas de connexion internet, ou réseau trop lent. Réessayez plus tard.");
+  });
   document.getElementById('majBtn').addEventListener('click', () => location.reload());
   document.addEventListener('visibilitychange', () => { if (!document.hidden) majVerifier(); });
   window.addEventListener('online', () => majVerifier());
