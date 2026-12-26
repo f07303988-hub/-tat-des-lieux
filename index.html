@@ -475,7 +475,7 @@
       </div>
       <div class="help-block">
         <h3>6. Mobilier et matériel</h3>
-        <p>Indiquez la quantité prévue et la quantité constatée pour chaque objet (tables, chaises, vaisselle...). Un écart s'affiche automatiquement s'il manque des éléments.</p>
+        <p>Indiquez la quantité prévue et la quantité constatée pour chaque objet (tables, chaises, vaisselle...). Un écart s'affiche automatiquement s'il manque des éléments, et le dossier apparaît alors dans « Avec points signalés ».</p>
       </div>
       <div class="help-block">
         <h3>7. Signatures</h3>
@@ -483,7 +483,7 @@
       </div>
       <div class="help-block">
         <h3>8. Terminer un état des lieux</h3>
-        <p>La saisie est enregistrée automatiquement au fur et à mesure (l'heure du dernier enregistrement s'affiche sous le titre) : si l'application se ferme en cours de route, le dossier se retrouve dans la liste. Appuyez sur <b>Terminer</b> quand vous avez fini. <b>Exporter / imprimer</b> ouvre un aperçu dans l'appli avec un bouton « ✕ Fermer » pour revenir, et un bouton « Imprimer / PDF ». <b>Partager</b> ouvre le menu de partage de l'appareil (Mail, Messages, AirDrop, Fichiers, WhatsApp...) avec le document complet et un résumé.</p>
+        <p>La saisie est enregistrée automatiquement au fur et à mesure (l'heure du dernier enregistrement s'affiche sous le titre) : si l'application se ferme en cours de route, le dossier se retrouve dans la liste. Appuyez sur <b>Terminer</b> quand vous avez fini. <b>Exporter / imprimer</b> ouvre un aperçu dans l'appli avec un bouton « ✕ Fermer » pour revenir, et un bouton « Imprimer / PDF ». <b>Partager</b> ouvre le menu de partage de l'appareil (Mail, Messages, AirDrop, Fichiers, WhatsApp...) avec le document complet en PDF et un résumé. Le code d'accès ou d'alarme n'y figure jamais.</p>
       </div>
       <div class="help-block">
         <h3>9. Retrouver un état des lieux</h3>
@@ -676,6 +676,7 @@
         <input type="number" id="f_badges" min="0">
         <label>Code d'accès / alarme communiqué</label>
         <input type="text" id="f_code">
+        <p class="config-intro" style="margin:4px 0 0;">Visible uniquement dans l'application : le document exporté ou partagé indique seulement qu'un code a été communiqué.</p>
       </div>
     </div>
 
@@ -1895,7 +1896,7 @@ async function migrateFromLocalStorageIfNeeded(){
       rec.salleId = rec.salleId || currentSalleId;
       newIndex.push({
         id:rec.id, nom:rec.infos.nom||'Sans nom', objet:rec.infos.objet||'', date:rec.infos.date||'',
-        statut: rec.infos.statut||'attente', createdAt:rec.createdAt, nbProblemes: countProblemes(rec),
+        statut: rec.infos.statut||'attente', createdAt:rec.createdAt, nbProblemes: countProblemes(rec), nbManquants: countManquants(rec),
         edlNumber: rec.edlNumber || null, salleId: rec.salleId,
         entreeDone: !!(rec.phases.entree && rec.phases.entree.locked),
         sortieStarted: !!rec.phases.sortie,
@@ -1987,6 +1988,32 @@ function ensurePhaseShape(p, fill){
   return p;
 }
 
+// Informations générales figées avec le document signé. Avant : nom, date, représentant et
+// salles concernées étaient communs à l'entrée et à la sortie ; les modifier pendant la
+// sortie changeait donc aussi le document d'entrée déjà signé.
+function signedInfo(rec, withNames){
+  const d = {
+    infos: Object.assign({}, rec.infos),
+    vaisselleIncluse: rec.vaisselleIncluse, salleGrandeIncluse: rec.salleGrandeIncluse, sallePetiteIncluse: rec.sallePetiteIncluse
+  };
+  if(withNames){ d.communeName = communeName; d.salleName = salleName; }
+  return d;
+}
+// Dossier tel qu'il doit être montré pour cette phase : valeurs signées si elle est verrouillée.
+function docView(rec, p){
+  return (p && p.locked && p.doc && p.doc.infos) ? Object.assign({}, rec, p.doc) : rec;
+}
+// Documents clôturés avant cette protection : on fige les valeurs présentes à l'ouverture
+// (sans les noms de commune et de salle, qui restent ceux de la Configuration).
+function freezeOldSignedInfo(rec){
+  if(!rec.infos) return;
+  [rec.phases.entree, rec.phases.sortie].forEach(p=>{
+    if(!p) return;
+    if(p.locked && !p.doc) p.doc = signedInfo(rec, false);
+    (p.history || []).forEach(h=>{ if(h && h.locked && !h.doc) h.doc = signedInfo(rec, false); });
+  });
+}
+
 function ensureRecordShape(rec){
   if(!rec) return rec;
   if(!rec.phases){
@@ -2019,6 +2046,7 @@ function ensureRecordShape(rec){
     if(typeof rec.infos.resaNum !== 'string') rec.infos.resaNum = '';
     if(typeof rec.infos.resaSalles !== 'string') rec.infos.resaSalles = '';
   }
+  freezeOldSignedInfo(rec);
   return rec;
 }
 
@@ -2092,6 +2120,40 @@ function countProblemesPhase(p){
   });
   return n;
 }
+// Quantité manquante d'un article (0 si complet, en trop, ou quantités non renseignées).
+function qteManquante(m){
+  const prevue = parseFloat(m && m.prevue), constatee = parseFloat(m && m.constatee);
+  return (isNaN(prevue) || isNaN(constatee) || constatee >= prevue) ? 0 : prevue - constatee;
+}
+// Articles manquants encore jamais comptés comme « moyen » ou « mauvais » (un article = un point).
+function countManquants(rec){
+  let n = 0;
+  [rec.phases && rec.phases.entree, rec.phases && rec.phases.sortie].forEach(p=>{
+    if(!p || !p.materiel) return;
+    const sansVaisselle = docView(rec, p).vaisselleIncluse === false;
+    const vaisselle = hasLayout(p) ? p.cfg.vaisselle : VAISSELLE_ITEMS;
+    Object.keys(p.materiel).forEach(name=>{
+      const m = p.materiel[name];
+      if(sansVaisselle && vaisselle.includes(name)) return;
+      if(qteManquante(m) > 0 && m.etat !== 'moyen' && m.etat !== 'mauvais') n++;
+    });
+  });
+  return n;
+}
+// Dossiers enregistrés avant cette version : leur résumé n'a pas encore le nombre d'articles
+// manquants. On le complète en arrière-plan, sans toucher aux dossiers eux-mêmes.
+async function completerManquants(){
+  let changed = false;
+  for(const meta of index.filter(m=> typeof m.nbManquants !== 'number')){
+    try{
+      const rec = await loadRecordEncrypted(meta.id);
+      if(!rec || typeof meta.nbManquants === 'number') continue;
+      meta.nbManquants = countManquants(rec);
+      changed = true;
+    }catch(e){ console.error('completerManquants', meta.id, e); }
+  }
+  if(changed){ await saveIndex(); renderList(); }
+}
 function countProblemes(rec){
   return countProblemesPhase(rec.phases.entree) + countProblemesPhase(rec.phases.sortie);
 }
@@ -2117,7 +2179,7 @@ async function repairIndex(){
     if(!rec){ unreadable++; continue; }
     index.unshift({
       id:rec.id, nom:rec.infos.nom||'Sans nom', objet:rec.infos.objet||'', date:rec.infos.date||'',
-      statut: rec.infos.statut || 'attente', createdAt:rec.createdAt, nbProblemes: countProblemes(rec),
+      statut: rec.infos.statut || 'attente', createdAt:rec.createdAt, nbProblemes: countProblemes(rec), nbManquants: countManquants(rec),
       edlNumber: rec.edlNumber || null, salleId: rec.salleId || currentSalleId,
       resaNum: (rec.infos.resaNum || '').trim().toUpperCase(),
       entreeDone: !!(rec.phases.entree && rec.phases.entree.locked),
@@ -2152,7 +2214,7 @@ async function repairIndex(){
 function summaryFor(rec){
   return {
     id:rec.id, nom:rec.infos.nom||'Sans nom', objet:rec.infos.objet||'', date:rec.infos.date||'',
-    statut: rec.infos.statut || 'attente', createdAt:rec.createdAt, nbProblemes: countProblemes(rec),
+    statut: rec.infos.statut || 'attente', createdAt:rec.createdAt, nbProblemes: countProblemes(rec), nbManquants: countManquants(rec),
     edlNumber: rec.edlNumber || null, salleId: rec.salleId || currentSalleId,
     resaNum: (rec.infos.resaNum || '').trim().toUpperCase(),
     entreeDone: !!(rec.phases.entree && rec.phases.entree.locked),
@@ -2365,7 +2427,7 @@ function renderList(){
   } else if(listFilter==='sortie'){
     items = items.filter(m=>m.entreeDone && !m.sortieDone);
   } else if(listFilter==='problemes'){
-    items = items.filter(m=>(m.nbProblemes||0)>0);
+    items = items.filter(m=>(m.nbProblemes||0)+(m.nbManquants||0)>0);
   }
   if(listSearch.trim()){
     const q = listSearch.trim().toLowerCase();
@@ -2386,7 +2448,7 @@ function renderList(){
   wrap.innerHTML = items.map(m=>{
     const dateStr = m.date ? new Date(m.date).toLocaleDateString('fr-FR') : 'Date non renseignée';
     const statut = m.statut || 'attente';
-    const nb = m.nbProblemes || 0;
+    const nb = (m.nbProblemes || 0) + (m.nbManquants || 0);
     const problemeChip = nb>0
       ? `<span class="problem-chip some">${nb} point${nb>1?'s':''} signalé${nb>1?'s':''}</span>`
       : `<span class="problem-chip none">Aucun point signalé</span>`;
@@ -2643,7 +2705,7 @@ function renderMateriel(){
   // Le choix Avec/Sans vaisselle n'existe QUE si la salle autorise la vaisselle
   // (paramètre de Configuration). Sinon : aucun choix affiché, et les articles de
   // catégorie "Vaisselle" sont systématiquement absents du formulaire.
-  const inclus = vaisselleActive && currentRecord.vaisselleIncluse !== false;
+  const inclus = vaisselleActive && docView(currentRecord, activePhase()).vaisselleIncluse !== false;
   const toggleHtml = vaisselleActive ? `<div class="vaisselle-toggle">
       <label style="display:block;font-size:12.5px;font-weight:700;color:var(--muted);margin-bottom:6px;">VAISSELLE</label>
       <div class="type-toggle" style="margin-bottom:0;">
@@ -2697,7 +2759,8 @@ function renderMateriel(){
 }
 
 function fillInfoFields(){
-  const i = currentRecord.infos;
+  const vue = docView(currentRecord, activePhase());
+  const i = vue.infos;
   document.getElementById('f_resaNum').value = i.resaNum || '';
   const resaInfo = document.getElementById('resaSallesInfo');
   resaInfo.textContent = i.resaSalles ? ('Salles louées : ' + i.resaSalles) : '';
@@ -2705,17 +2768,17 @@ function fillInfoFields(){
   // Cases Grande/Petite salle : visibles seulement si la pièce existe dans la config de cette salle.
   const rowGrande = document.getElementById('salleGrandeInclusionRow');
   rowGrande.style.display = ROOMS['grande'] ? 'flex' : 'none';
-  document.getElementById('f_salleGrandeIncluse').checked = currentRecord.salleGrandeIncluse !== false;
+  document.getElementById('f_salleGrandeIncluse').checked = vue.salleGrandeIncluse !== false;
   const rowPetite = document.getElementById('sallePetiteInclusionRow');
   rowPetite.style.display = ROOMS['petite'] ? 'flex' : 'none';
-  document.getElementById('f_sallePetiteIncluse').checked = currentRecord.sallePetiteIncluse !== false;
+  document.getElementById('f_sallePetiteIncluse').checked = vue.sallePetiteIncluse !== false;
   document.getElementById('f_nom').value = i.nom;
   document.getElementById('f_tel').value = i.tel;
   document.getElementById('f_objet').value = i.objet;
   document.getElementById('f_date').value = i.date;
   document.getElementById('f_heure').value = i.heure;
   document.getElementById('f_representant').value = i.representant;
-  document.getElementById('f_statut').value = i.statut || 'attente';
+  document.getElementById('f_statut').value = currentRecord.infos.statut || 'attente';
   document.getElementById('f_cles').value = activePhase().cles.cles;
   document.getElementById('f_badges').value = activePhase().cles.badges;
   document.getElementById('f_code').value = activePhase().cles.code;
@@ -2858,7 +2921,7 @@ function computeSectionCompletion(){
     const items = activePhase().etats[room];
     results[room] = items.length>0 && items.every(i=>i.etat);
   });
-  const inclusMateriel = vaisselleActive && currentRecord.vaisselleIncluse !== false;
+  const inclusMateriel = vaisselleActive && docView(currentRecord, activePhase()).vaisselleIncluse !== false;
   const visibleMateriel = MATERIEL.filter(name=> inclusMateriel || !VAISSELLE_ITEMS.includes(name));
   results.materiel = visibleMateriel.length>0 && visibleMateriel.every(name=> activePhase().materiel[name] && activePhase().materiel[name].etat);
   results.signatures = !!(activePhase().signatures.commune && activePhase().signatures.locataire);
@@ -2878,8 +2941,8 @@ function updateGlobalProgress(){
 // (ex. seule la petite salle est louée) via les cases à cocher de "Informations générales".
 // Les autres pièces (cuisine, sanitaires, extérieurs...) restent toujours incluses.
 function isRoomIncluded(key){
-  if(key==='grande') return currentRecord.salleGrandeIncluse !== false;
-  if(key==='petite') return currentRecord.sallePetiteIncluse !== false;
+  if(key==='grande') return docView(currentRecord, activePhase()).salleGrandeIncluse !== false;
+  if(key==='petite') return docView(currentRecord, activePhase()).sallePetiteIncluse !== false;
   return true;
 }
 function renderRoomSectionsContainer(){
@@ -3298,9 +3361,10 @@ document.getElementById('clotureBtn').addEventListener('click', async ()=>{
   if(!ok) return;
   activePhase().locked = true;
   activePhase().lockedAt = new Date().toISOString();
+  activePhase().doc = signedInfo(currentRecord, true);   // informations générales figées elles aussi
   activePhase().cfg = currentLayout();   // pièces et matériel figés avec le document signé
   const savedOk3 = await saveRecord(currentRecord);
-  if(!savedOk3){ activePhase().locked = false; activePhase().lockedAt = null; delete activePhase().cfg; return; }
+  if(!savedOk3){ activePhase().locked = false; activePhase().lockedAt = null; delete activePhase().cfg; delete activePhase().doc; return; }
   updateLockUI();
   renderList();
   showToast('Document verrouillé');
@@ -3316,6 +3380,7 @@ document.getElementById('newVersionBtn').addEventListener('click', async ()=>{
   phase.history.push(archived);
   phase.locked = false;
   phase.lockedAt = null;
+  delete phase.doc;   // la nouvelle version reprend les informations actuelles du dossier
   delete phase.cfg;   // la nouvelle version suit la configuration actuelle (l'ancienne garde la sienne dans l'historique)
   phase.version = newVersion;
   phase.signatures = { commune: null, locataire: null };
@@ -3384,8 +3449,16 @@ function pdfFileBase(rec, phaseName){
   return base.replace(/[^\w-]/g,'_') + '_' + (phaseName === 'sortie' ? 'sortie' : 'entree');
 }
 
+// Le code d'accès ou d'alarme n'est jamais reproduit dans un document qui sort de l'appareil.
+function codeCommuniqueLabel(p){
+  return String((p.cles && p.cles.code) || '').trim() ? 'communiqué (non reproduit sur ce document)' : 'non communiqué';
+}
+
 function buildExportHtml(rec, phaseName, phaseOverride){
   const p = phaseOverride || rec.phases[phaseName];
+  rec = docView(rec, p);   // document clôturé : informations telles qu'à la signature
+  const nomCommune = rec.communeName !== undefined ? rec.communeName : communeName;
+  const nomSalle = rec.salleName !== undefined ? rec.salleName : salleName;
   const layout = phaseLayout(p);   // document clôturé : pièces et matériel tels qu'à la signature
   const etatLabel = {bon:'Bon', moyen:'Moyen', mauvais:'Mauvais', '':'—'};
   const roomHtml = (roomKey, title) => {
@@ -3419,7 +3492,7 @@ function buildExportHtml(rec, phaseName, phaseOverride){
     </table>`;
   const sigHtml = `<h3>Signatures</h3>
     <div style="display:flex;gap:20px;">
-      <div style="flex:1"><p><b>Pour la commune de ${escapeHtml(communeName)}</b></p>${p.signatures.commune?`<img src="${p.signatures.commune}" style="max-width:100%;border:1px solid #ccc">`:'<p>(non signé)</p>'}</div>
+      <div style="flex:1"><p><b>Pour la commune de ${escapeHtml(nomCommune)}</b></p>${p.signatures.commune?`<img src="${p.signatures.commune}" style="max-width:100%;border:1px solid #ccc">`:'<p>(non signé)</p>'}</div>
       <div style="flex:1"><p><b>Le locataire / l'organisateur</b></p>${p.signatures.locataire?`<img src="${p.signatures.locataire}" style="max-width:100%;border:1px solid #ccc">`:'<p>(non signé)</p>'}</div>
     </div>`;
   return `
@@ -3446,8 +3519,8 @@ function buildExportHtml(rec, phaseName, phaseOverride){
     </style></head><body>
     <div class="doc-header">
       <div>
-        <p class="commune">Commune de ${escapeHtml(communeName) || '[à renseigner dans Configuration]'}</p>
-        <h1>${escapeHtml(salleName) || '[nom de la salle à renseigner]'}</h1>
+        <p class="commune">Commune de ${escapeHtml(nomCommune) || '[à renseigner dans Configuration]'}</p>
+        <h1>${escapeHtml(nomSalle) || '[nom de la salle à renseigner]'}</h1>
         <span class="type-badge">${phaseName==='entree'?'ÉTAT D’ENTRÉE':'ÉTAT DE SORTIE'}</span>
       </div>
       <div class="meta-box">
@@ -3472,7 +3545,7 @@ function buildExportHtml(rec, phaseName, phaseOverride){
     ${rec.sallePetiteIncluse===false ? '<p><i>Petite salle non concernée par cet état des lieux.</i></p>' : ''}
     ${matHtml}
     <h3>Clés et accès</h3>
-    <p>Clés remises : ${escapeHtml(p.cles.cles)} — Badges remis : ${escapeHtml(p.cles.badges)} — Code communiqué : ${escapeHtml(p.cles.code)}</p>
+    <p>Clés remises : ${escapeHtml(p.cles.cles)} — Badges remis : ${escapeHtml(p.cles.badges)} — Code d'accès / alarme : ${codeCommuniqueLabel(p)}</p>
     <h3>Observations générales</h3>
     <p>${escapeHtml(p.obsGenerales).replace(/\n/g,'<br>')||'—'}</p>
     ${sigHtml}
@@ -3670,6 +3743,7 @@ async function applyBackupPayload(payload){
     }
   }
   renderList();
+  completerManquants();
   return report;
 }
 function backupReportText(r){
@@ -3739,11 +3813,291 @@ document.getElementById('backupImportInput').addEventListener('change', async (e
   e.target.value = '';
 });
 
-// --- Envoi par email ---
+// --- Création du PDF sur l'appareil (sans bibliothèque ni connexion) ---
+// Écrit directement un fichier PDF A4 : polices Helvetica standard, photos JPEG telles quelles.
+const PDF_W = [278,278,355,556,556,889,667,191,333,333,389,584,278,333,278,278,556,556,556,556,556,556,556,556,556,556,278,278,584,584,584,556,1015,667,667,722,722,667,611,778,722,278,500,667,556,833,722,778,667,778,722,667,611,722,667,944,667,667,611,278,278,278,469,556,333,556,556,500,556,556,278,556,556,222,222,500,222,833,556,556,556,556,333,500,278,556,500,722,500,500,500,334,260,334,584,350,556,350,222,556,333,1000,556,556,333,1000,667,333,1000,350,611,350,350,222,222,333,333,350,556,1000,333,1000,500,333,944,350,500,667,278,333,556,556,556,556,260,556,333,737,370,556,584,333,737,333,400,584,333,333,333,556,537,278,333,333,365,556,834,834,834,611,667,667,667,667,667,667,1000,722,667,667,667,667,278,278,278,278,722,722,778,778,778,778,778,584,778,722,722,722,722,667,667,611,556,556,556,556,556,556,889,500,556,556,556,556,278,278,278,278,556,556,556,556,556,556,556,584,611,556,556,556,556,500,556,500];
+const PDF_WB = [278,333,474,556,556,889,722,238,333,333,389,584,278,333,278,278,556,556,556,556,556,556,556,556,556,556,333,333,584,584,584,611,975,722,722,722,722,667,611,778,722,278,556,722,611,833,722,778,667,778,722,667,611,722,667,944,667,667,611,333,278,333,584,556,333,556,611,556,611,556,333,611,611,278,278,556,278,889,611,611,611,611,389,556,333,611,556,778,556,556,500,389,280,389,584,350,556,350,278,556,500,1000,556,556,333,1000,667,333,1000,350,611,350,350,278,278,500,500,350,556,1000,333,1000,556,333,944,350,500,667,278,333,556,556,556,556,280,556,333,737,370,556,584,333,737,333,400,584,333,333,333,611,556,278,333,333,365,556,834,834,834,611,722,722,722,722,722,722,1000,722,667,667,667,667,278,278,278,278,722,722,778,778,778,778,778,584,778,722,722,722,722,667,667,611,556,556,556,556,556,556,889,556,556,556,556,556,278,278,278,278,611,611,611,611,611,611,611,584,611,611,611,611,611,556,611,556];
+const PDF_CP1252 = {8364:128,8218:130,402:131,8222:132,8230:133,8224:134,8225:135,710:136,8240:137,352:138,8249:139,338:140,381:142,8216:145,8217:146,8220:147,8221:148,8226:149,8211:150,8212:151,732:152,8482:153,353:154,8250:155,339:156,382:158,376:159,8239:32,8201:32,8209:45,8722:45};
+function pdfEnc(txt){
+  const out = [];
+  for(const ch of String(txt === null || txt === undefined ? '' : txt).normalize('NFC')){
+    const c = ch.codePointAt(0);
+    if(c === 10 || (c >= 32 && c < 127) || (c >= 160 && c < 256)) out.push(c);
+    else if(c === 9) out.push(32);
+    else if(PDF_CP1252[c]) out.push(PDF_CP1252[c]);
+    else if(c < 32 || c === 0x200D || (c >= 0xFE00 && c <= 0xFE0F)) continue;
+    else{
+      const base = ch.normalize('NFD').charCodeAt(0);
+      out.push(base >= 32 && base < 127 ? base : 63);
+    }
+  }
+  return out;
+}
+function pdfTextWidth(codes, size, bold){
+  const w = bold ? PDF_WB : PDF_W;
+  let t = 0;
+  for(const c of codes) t += w[c-32] || 0;
+  return t * size / 1000;
+}
+function pdfWrap(txt, size, bold, max){
+  const lines = [];
+  let para = [], paras = [para];
+  pdfEnc(txt).forEach(c=>{ if(c === 10){ para = []; paras.push(para); } else para.push(c); });
+  paras.forEach(codes=>{
+    let line = [], word = [];
+    const pushWord = ()=>{
+      if(!word.length) return;
+      const test = line.length ? line.concat(32, word) : word;
+      if(pdfTextWidth(test, size, bold) <= max){ line = test; word = []; return; }
+      if(line.length){ lines.push(line); line = []; }
+      // Mot plus large que la colonne : on le coupe
+      word.forEach(c=>{
+        if(line.length && pdfTextWidth(line.concat(c), size, bold) > max){ lines.push(line); line = []; }
+        line = line.concat(c);
+      });
+      word = [];
+    };
+    codes.forEach(c=>{ if(c === 32) pushWord(); else word.push(c); });
+    pushWord();
+    lines.push(line);
+  });
+  return lines;
+}
+function pdfStr(codes){
+  return '(' + codes.map(c=> (c === 40 || c === 41 || c === 92) ? '\\' + String.fromCharCode(c) : (c > 126 ? '\\' + c.toString(8).padStart(3,'0') : String.fromCharCode(c))).join('') + ')';
+}
+function pdfJpegInfo(b){
+  if(b[0] !== 0xFF || b[1] !== 0xD8) return null;
+  let i = 2;
+  while(i + 9 < b.length){
+    if(b[i] !== 0xFF){ i++; continue; }
+    const m = b[i+1];
+    if(m === 0xFF){ i++; continue; }
+    if(m === 1 || (m >= 0xD0 && m <= 0xD8)){ i += 2; continue; }
+    if(m >= 0xC0 && m <= 0xCF && m !== 0xC4 && m !== 0xC8 && m !== 0xCC){
+      return { h:(b[i+5]<<8)|b[i+6], w:(b[i+7]<<8)|b[i+8], comps:b[i+9] };
+    }
+    i += 2 + ((b[i+2]<<8)|b[i+3]);
+  }
+  return null;
+}
+// Photo : reprise telle quelle si c'est un JPEG courant. Signature ou autre format : converti sur fond blanc.
+async function pdfImage(src){
+  if(!src) return null;
+  if(/^data:image\/jpe?g;base64,/.test(src)){
+    const bytes = new Uint8Array(base64ToBuf(src.slice(src.indexOf(',')+1)));
+    const inf = pdfJpegInfo(bytes);
+    if(inf && inf.w && inf.h && inf.comps === 3) return { bytes, w:inf.w, h:inf.h };
+  }
+  const img = await new Promise((res, rej)=>{ const im = new Image(); im.onload = ()=>res(im); im.onerror = ()=>rej(new Error('image illisible')); im.src = src; });
+  const c = document.createElement('canvas');
+  c.width = img.naturalWidth || 1; c.height = img.naturalHeight || 1;
+  const x = c.getContext('2d');
+  x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(img, 0, 0);
+  const u = c.toDataURL('image/jpeg', 0.9);
+  return { bytes:new Uint8Array(base64ToBuf(u.slice(u.indexOf(',')+1))), w:c.width, h:c.height };
+}
+
+async function buildPdf(record, phaseName){
+  const p = record.phases[phaseName];
+  const rec = docView(record, p);
+  const layout = phaseLayout(p);
+  const commune = rec.communeName !== undefined ? rec.communeName : communeName;
+  const salle = rec.salleName !== undefined ? rec.salleName : salleName;
+  const PW = 595.28, PH = 841.89, M = 45, CW = PW - 2*M, BAS = 52;
+  const NAVY = '0.122 0.306 0.475', GRIS = '0.42 0.455 0.502', NOIR = '0.125 0.149 0.18', TRAIT = '0.8 0.8 0.8';
+  const pages = [], images = [];
+  let cur, y;
+  const f = n => (Math.round(n*100)/100).toString();
+  const newPage = ()=>{ cur = { ops:[], imgs:[] }; pages.push(cur); y = PH - M; };
+  const need = h => { if(y - h < BAS){ newPage(); return true; } return false; };
+  const draw = (codes, x, yy, size, bold, color)=>{
+    if(codes.length) cur.ops.push(`BT /${bold?'F2':'F1'} ${f(size)} Tf ${color||NOIR} rg ${f(x)} ${f(yy)} Td ${pdfStr(codes)} Tj ET`);
+  };
+  const text = (t, o)=>{
+    o = o || {};
+    const size = o.size || 10, lh = size * 1.35;
+    pdfWrap(t, size, o.bold, o.w || CW).forEach(l=>{ need(lh); draw(l, o.x || M, y - size, size, o.bold, o.color); y -= lh; });
+  };
+  const title = (t, reserve)=>{
+    need(34 + (reserve || 30));
+    y -= 12;
+    text(t, { size:12, bold:true, color:NAVY });
+    cur.ops.push(`${TRAIT} RG 0.7 w ${M} ${f(y-1)} m ${f(PW-M)} ${f(y-1)} l S`);
+    y -= 7;
+  };
+  const table = (heads, cols, rows)=>{
+    const size = 9, lh = 11.5, pad = 4;
+    const ws = cols.map(c=>c*CW);
+    const row = (cells, head)=>{
+      let lines = cells.map((c,i)=> pdfWrap(c, size, head, ws[i]-2*pad));
+      // Une ligne très haute (longue observation) est découpée sur plusieurs pages
+      while(lines.some(l=>l.length)){
+        const total = Math.max(...lines.map(l=>l.length));
+        const minLines = Math.min(total, 3);
+        if(y - (minLines*lh + 2*pad) < BAS){ newPage(); if(!head) row(heads, true); }
+        const n = Math.min(total, Math.floor((y - BAS - 2*pad)/lh));
+        const h = n*lh + 2*pad;
+        let x = M;
+        cells.forEach((_, i)=>{
+          if(head) cur.ops.push(`${NAVY} rg ${f(x)} ${f(y-h)} ${f(ws[i])} ${f(h)} re f`);
+          cur.ops.push(`${TRAIT} RG 0.6 w ${f(x)} ${f(y-h)} ${f(ws[i])} ${f(h)} re S`);
+          lines[i].slice(0, n).forEach((l,k)=> draw(l, x+pad, y - pad - size - k*lh + 0.5, size, head, head ? '1 1 1' : NOIR));
+          x += ws[i];
+        });
+        y -= h;
+        lines = lines.map(l=>l.slice(n));
+      }
+    };
+    row(heads, true);
+    rows.forEach(r=> row(r, false));
+    y -= 4;
+  };
+  const place = (im, x, yTop, w, h)=>{
+    images.push(im); const n = images.length; cur.imgs.push(n);
+    cur.ops.push(`q ${f(w)} 0 0 ${f(h)} ${f(x)} ${f(yTop-h)} cm /I${n} Do Q`);
+  };
+  const fit = (im, mw, mh)=>{ const k = Math.min(mw/im.w, mh/im.h); return { w:im.w*k, h:im.h*k }; };
+  const etat = { bon:'Bon', moyen:'Moyen', mauvais:'Mauvais' };
+  const et = v => etat[v] || '—';
+
+  // En-tête
+  newPage();
+  const droite = [rec.edlNumber || '—'];
+  if(rec.infos.resaNum) droite.push('Dossier ' + rec.infos.resaNum);
+  if(p.version > 1) droite.push('Version ' + p.version);
+  if(p.locked) droite.push('Document verrouillé' + (p.lockedAt ? ' le ' + new Date(p.lockedAt).toLocaleDateString('fr-FR') : ''));
+  let yd = y;
+  droite.forEach((t,i)=>{
+    const size = i ? 9 : 12, codes = pdfEnc(t);
+    draw(codes, PW - M - pdfTextWidth(codes, size, !i), yd - size, size, !i, i ? GRIS : NAVY); yd -= size*1.4;
+  });
+  text(('Commune de ' + (commune || '[à renseigner dans Configuration]')).toUpperCase(), { size:9, color:GRIS, w:CW-190 });
+  text(salle || '[nom de la salle à renseigner]', { size:16, bold:true, color:NAVY, w:CW-190 });
+  text(phaseName === 'entree' ? 'ÉTAT D’ENTRÉE' : 'ÉTAT DE SORTIE', { size:11, bold:true, color: phaseName === 'entree' ? '0.18 0.62 0.357' : '0.839 0.271 0.271' });
+  y = Math.min(y, yd) - 6;
+  cur.ops.push(`${NAVY} RG 2 w ${M} ${f(y)} m ${f(PW-M)} ${f(y)} l S`);
+  y -= 10;
+  const date = /^\d{4}-\d\d-\d\d$/.test(rec.infos.date || '') ? rec.infos.date.split('-').reverse().join('/') : (rec.infos.date || '');
+  [['Locataire', rec.infos.nom], ['Téléphone', rec.infos.tel], ['Objet', rec.infos.objet],
+   ['Date', date + (rec.infos.heure ? ' à ' + rec.infos.heure : '')], ['Représentant de la commune', rec.infos.representant],
+   ...(rec.infos.resaSalles ? [['Salles louées', rec.infos.resaSalles]] : [])].forEach(([k,v])=>{
+    need(14);
+    draw(pdfEnc(k), M, y - 10, 10, false, GRIS);
+    text(v || '—', { x:M+150, w:CW-150 });
+  });
+
+  // Pièces
+  for(const rm of layout.rooms){
+    if(rm.key === 'grande' && rec.salleGrandeIncluse === false){ text('Grande salle non concernée par cet état des lieux.', { size:9, color:GRIS }); continue; }
+    if(rm.key === 'petite' && rec.sallePetiteIncluse === false){ text('Petite salle non concernée par cet état des lieux.', { size:9, color:GRIS }); continue; }
+    title(rm.label, 40);
+    const items = p.etats[rm.key] || [];
+    if(items.length) table(['Élément','État','Observations'], [0.4,0.14,0.46], items.map(i=>[i.name, et(i.etat), i.obs || '']));
+    const fen = p.fenetres && p.fenetres[rm.key];
+    if(fen && fen.length) table(['Fenêtre / porte-fenêtre','État','Observations'], [0.4,0.14,0.46], fen.map(w=>[w.label, et(w.etat), w.obs || '']));
+    else if(fen) text('Aucune fenêtre ou porte-fenêtre signalée (toutes en bon état).', { size:9, color:GRIS });
+    const photos = p.photos[rm.key] || [];
+    const G = 10, LW = (CW - 2*G)/3, LH = 150;
+    for(let i=0; i<photos.length; i+=3){
+      const ligne = [];
+      for(const ph of photos.slice(i, i+3)){
+        const src = typeof ph === 'string' ? ph : ph.src;
+        let im = null;
+        try{ im = await pdfImage(src); }catch(e){ console.error('pdf photo', e); }
+        ligne.push({ im, ts: typeof ph === 'string' ? '' : photoTsLabel(ph.ts) });
+      }
+      const tailles = ligne.map(l=> l.im ? fit(l.im, LW, LH) : { w:LW, h:20 });
+      const h = Math.max(...tailles.map(t=>t.h));
+      need(h + 24); y -= 6;
+      ligne.forEach((l,k)=>{
+        const x = M + k*(LW+G);
+        if(l.im) place(l.im, x, y, tailles[k].w, tailles[k].h);
+        else draw(pdfEnc('[photo illisible]'), x, y - 12, 8, false, GRIS);
+        draw(pdfEnc(l.ts), x, y - tailles[k].h - 9, 7.5, false, GRIS);
+      });
+      y -= h + 16;
+    }
+  }
+
+  // Matériel
+  title('Mobilier et matériel', 40);
+  if(rec.vaisselleIncluse === false) text('Vaisselle non incluse dans cette location.', { size:9, color:GRIS });
+  const mats = layout.materiel.filter(n=> rec.vaisselleIncluse !== false || !layout.vaisselle.includes(n));
+  if(mats.length) table(['Désignation','Prévue','Constatée','État','Observations'], [0.32,0.11,0.13,0.12,0.32], mats.map(n=>{
+    const m = p.materiel[n] || {};
+    return [n, m.prevue || '', m.constatee || '', m.etat ? et(m.etat) : '', m.obs || ''];
+  }));
+
+  title('Clés et accès');
+  text(`Clés remises : ${p.cles.cles || '—'}   |   Badges remis : ${p.cles.badges || '—'}`);
+  text(`Code d'accès / alarme : ${codeCommuniqueLabel(p)}`);
+  title('Observations générales');
+  text(p.obsGenerales || '—');
+
+  // Signatures (gardées ensemble sur la même page)
+  title('Signatures', 125);
+  const demi = (CW - 20)/2;
+  const sigs = [['Pour la commune' + (commune ? ' de ' + commune : ''), p.signatures.commune], ["Le locataire / l'organisateur", p.signatures.locataire]];
+  const ySig = y;
+  let k = 0;
+  for(const [lib, src] of sigs){
+    const x = M + k*(demi+20);
+    draw(pdfWrap(lib, 9, true, demi)[0], x, ySig - 10, 9, true);
+    const im = src ? await pdfImage(src) : null;   // une signature illisible fait échouer le PDF, jamais « non signé »
+    cur.ops.push(`${TRAIT} RG 0.7 w ${f(x)} ${f(ySig-108)} ${f(demi)} 92 re S`);
+    if(im){ const t = fit(im, demi-8, 84); place(im, x + (demi-t.w)/2, ySig - 20, t.w, t.h); }
+    else draw(pdfEnc('(non signé)'), x + 8, ySig - 34, 9, false, GRIS);
+    k++;
+  }
+
+  // Pieds de page
+  const now = new Date();
+  pages.forEach((pg, i)=>{
+    cur = pg;
+    const g = pdfEnc(`${rec.edlNumber || ''} — Document généré le ${now.toLocaleDateString('fr-FR')} à ${now.toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'})}`);
+    const d = pdfEnc(`Page ${i+1} / ${pages.length}`);
+    draw(g, M, 28, 8, false, GRIS);
+    draw(d, PW - M - pdfTextWidth(d, 8, false), 28, 8, false, GRIS);
+  });
+
+  // Assemblage du fichier
+  const parts = [], offs = [];
+  let len = 0;
+  const enc = str => { const b = new Uint8Array(str.length); for(let i=0;i<str.length;i++) b[i] = str.charCodeAt(i) & 255; return b; };
+  const add = d => { const b = typeof d === 'string' ? enc(d) : d; parts.push(b); len += b.length; };
+  const obj = (n, d)=>{ offs[n] = len; add(`${n} 0 obj\n`); d.forEach(add); add('\nendobj\n'); };
+  const I0 = 6, P0 = I0 + images.length, total = P0 + pages.length*2;
+  add('%PDF-1.4\n%\xE2\xE3\xCF\xD3\n');
+  obj(1, ['<< /Type /Catalog /Pages 2 0 R /Lang (fr-FR) >>']);
+  obj(2, [`<< /Type /Pages /Count ${pages.length} /Kids [${pages.map((_,i)=>`${P0+i*2} 0 R`).join(' ')}] >>`]);
+  obj(3, ['<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>']);
+  obj(4, ['<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>']);
+  obj(5, [`<< /Title ${pdfStr(pdfEnc(pdfFileBase(rec, phaseName)))} /Producer (Etat des lieux numerique) >>`]);
+  images.forEach((im,i)=> obj(I0+i, [`<< /Type /XObject /Subtype /Image /Width ${im.w} /Height ${im.h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${im.bytes.length} >>\nstream\n`, im.bytes, '\nendstream']));
+  pages.forEach((pg,i)=>{
+    const n = P0 + i*2, flux = pg.ops.join('\n');
+    const xo = pg.imgs.length ? ` /XObject << ${pg.imgs.map(j=>`/I${j} ${I0+j-1} 0 R`).join(' ')} >>` : '';
+    obj(n, [`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PW} ${PH}] /Resources << /Font << /F1 3 0 R /F2 4 0 R >>${xo} >> /Contents ${n+1} 0 R >>`]);
+    obj(n+1, [`<< /Length ${flux.length} >>\nstream\n${flux}\nendstream`]);
+  });
+  const xref = len;
+  let x = `xref\n0 ${total}\n0000000000 65535 f \n`;
+  for(let i=1;i<total;i++) x += String(offs[i]).padStart(10,'0') + ' 00000 n \n';
+  add(x + `trailer\n<< /Size ${total} /Root 1 0 R /Info 5 0 R >>\nstartxref\n${xref}\n%%EOF`);
+  const out = new Uint8Array(len);
+  let o = 0;
+  parts.forEach(b=>{ out.set(b, o); o += b.length; });
+  return out;
+}
+
+// --- Partage (PDF) ---
 document.getElementById('shareBtn').addEventListener('click', async ()=>{
   captureSignatures();
-  const r = currentRecord;
   const p = activePhase();
+  const r = docView(currentRecord, p);
+  const nomSalle = r.salleName !== undefined ? r.salleName : salleName;
+  const nomCommune = r.communeName !== undefined ? r.communeName : communeName;
   const phaseName = r.currentPhase;
   const etatLabel = {bon:'Bon', moyen:'Moyen', mauvais:'Mauvais', '':'non renseigné'};
   const lignesPb = [];
@@ -3760,9 +4114,20 @@ document.getElementById('shareBtn').addEventListener('click', async ()=>{
       lignesPb.push(`- ${label} / ${f.label} : ${etatLabel[f.etat]}${f.obs ? ' — ' + f.obs : ''}`);
     });
   });
-  const sujet = `${r.infos.resaNum ? r.infos.resaNum + ' — ' : ''}${r.edlNumber ? r.edlNumber + ' — ' : ''}État des lieux ${salleName} — ${r.infos.nom || 'sans nom'} (${phaseName==='entree'?'entrée':'sortie'})`;
+  const layoutDoc = phaseLayout(p);
+  layoutDoc.materiel.filter(name=> r.vaisselleIncluse!==false || !layoutDoc.vaisselle.includes(name)).forEach(name=>{
+    const m = p.materiel[name];
+    if(!m) return;
+    const manque = qteManquante(m), abime = m.etat === 'moyen' || m.etat === 'mauvais';
+    if(!manque && !abime) return;
+    const parts = [];
+    if(manque) parts.push(`${manque} manquant${manque>1?'s':''} (${m.constatee} sur ${m.prevue})`);
+    if(abime) parts.push(etatLabel[m.etat]);
+    lignesPb.push(`- Matériel / ${name} : ${parts.join(', ')}${m.obs ? ' — ' + m.obs : ''}`);
+  });
+  const sujet = `${r.infos.resaNum ? r.infos.resaNum + ' — ' : ''}${r.edlNumber ? r.edlNumber + ' — ' : ''}État des lieux ${nomSalle} — ${r.infos.nom || 'sans nom'} (${phaseName==='entree'?'entrée':'sortie'})`;
   const corps = [
-    `État des lieux — ${salleName || '[nom de la salle à renseigner]'} (Commune de ${communeName || '[à renseigner]'})`,
+    `État des lieux — ${nomSalle || '[nom de la salle à renseigner]'} (Commune de ${nomCommune || '[à renseigner]'})`,
     `Type : ${phaseName==='entree'?'Entrée':'Sortie'}`,
     r.infos.resaNum ? `Dossier de réservation : ${r.infos.resaNum}` : '',
     `Locataire : ${r.infos.nom || ''}`,
@@ -3771,44 +4136,50 @@ document.getElementById('shareBtn').addEventListener('click', async ()=>{
     `Représentant de la commune : ${r.infos.representant || ''}`,
     p.locked ? `🔒 Document verrouillé${p.lockedAt ? ' le ' + new Date(p.lockedAt).toLocaleDateString('fr-FR') : ''}${p.version>1 ? ' — Version ' + p.version : ''}` : (p.version>1 ? `Version ${p.version}` : ''),
     '',
-    lignesPb.length ? 'Points relevés (moyen / mauvais état) :' : 'Aucun point particulier relevé (tout est en bon état).',
+    lignesPb.length ? 'Points relevés (état moyen ou mauvais, matériel manquant) :' : 'Aucun point particulier relevé.',
     ...lignesPb,
     '',
     'Observations générales :',
     p.obsGenerales || '—',
   ].join('\n');
 
-  // 1) Partage natif avec le document complet (photos, signatures) en pièce jointe —
-  //    ouvre le menu de partage iOS (Mail, Messages, AirDrop, Fichiers, WhatsApp...).
-  if(navigator.share){
-    try{
-      const htmlDoc = buildExportHtml(r, phaseName);
-      const fileName = `${pdfFileBase(r, phaseName)}.html`;
-      const file = new File([htmlDoc], fileName, { type:'text/html' });
-      if(navigator.canShare && navigator.canShare({ files:[file] })){
-        await navigator.share({ title: sujet, text: corps, files:[file] });
-        return; // partagé (ou annulé volontairement par l'utilisateur)
+  // 1) Le document complet (photos, signatures) est fabriqué en PDF sur l'appareil, puis
+  //    envoyé au menu de partage (Mail, Messages, AirDrop, Fichiers, WhatsApp...).
+  let file = null;
+  try{
+    const bytes = await buildPdf(currentRecord, phaseName);
+    file = new File([bytes], `${pdfFileBase(r, phaseName)}.pdf`, { type:'application/pdf' });
+  }catch(e){
+    console.error('buildPdf', e);
+    await showAlert("Le PDF n'a pas pu être créé. Utilisez « Exporter / imprimer » pour obtenir le document complet.");
+    return;
+  }
+  if(navigator.share && navigator.canShare && navigator.canShare({ files:[file] })){
+    const envoyer = ()=> navigator.share({ title: sujet, text: corps, files:[file] });
+    try{ await envoyer(); return; }
+    catch(e){
+      if(e && e.name === 'AbortError') return;   // annulé par l'utilisateur : on n'insiste pas
+      if(e && e.name === 'NotAllowedError'){
+        // Préparation trop longue : le navigateur exige un nouvel appui pour ouvrir le partage.
+        await showAlert('Le PDF est prêt. Appuyez sur OK pour le partager.');
+        try{ await envoyer(); return; }catch(e2){ if(e2 && e2.name === 'AbortError') return; }
       }
-    }catch(e){
-      if(e && e.name === 'AbortError') return; // annulé par l'utilisateur : on n'insiste pas
-      // sinon (fichier refusé, erreur inattendue...), on retente en texte seul ci-dessous
-    }
-
-    // 2) Partage natif du texte seul si le partage de fichier n'est pas disponible
-    try{
-      await navigator.share({ title: sujet, text: corps });
-      return;
-    }catch(e){
-      if(e && e.name === 'AbortError') return;
-      // sinon (Web Share API absente de fait malgré sa détection), on bascule sur mailto
     }
   }
 
+  // 2) Partage de fichier indisponible : le PDF est téléchargé, puis le résumé s'ouvre dans un mail.
+  const pdfUrl = URL.createObjectURL(file);
+  const dl = document.createElement('a');
+  dl.href = pdfUrl; dl.download = file.name;
+  document.body.appendChild(dl); dl.click(); dl.remove();
+  setTimeout(()=>URL.revokeObjectURL(pdfUrl), 60000);
+  await showAlert('Le PDF a été téléchargé (' + file.name + '). Un message va s\'ouvrir avec le résumé : ajoutez-y le PDF en pièce jointe.');
+
   // 3) Dernier recours (navigateur sans partage natif) : brouillon dans l'app Mail
   const MAX_BODY = 1500;
-  let corpsMailto = corps + '\n\nPour le document complet avec photos et signatures, utilisez le bouton "Exporter / imprimer".';
+  let corpsMailto = corps;
   if(corpsMailto.length > MAX_BODY){
-    corpsMailto = corpsMailto.slice(0, MAX_BODY) + '\n\n[Message tronqué — utilisez "Exporter / imprimer" pour le document complet]';
+    corpsMailto = corpsMailto.slice(0, MAX_BODY) + '\n\n[Résumé tronqué — voir le PDF pour le document complet]';
   }
   const mailto = `mailto:?subject=${encodeURIComponent(sujet)}&body=${encodeURIComponent(corpsMailto)}`;
   const a = document.createElement('a');
@@ -3940,6 +4311,7 @@ async function finishUnlockedInit(){
   await migratePlaintextDataToEncrypted();
   await loadIndex();
   renderList();
+  completerManquants();
   const backupOverdue = await renderBackupReminder();
   if(!document.querySelector('.fab')){
     const fab = document.createElement('button');
