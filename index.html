@@ -446,6 +446,8 @@
         <button type="button" class="filter-chip" data-filter="entree">Entrée à faire</button>
         <button type="button" class="filter-chip" data-filter="sortie">Sortie à faire</button>
         <button type="button" class="filter-chip" data-filter="problemes">Avec points signalés</button>
+        <button type="button" class="filter-chip" data-filter="litige">Litige</button>
+        <button type="button" class="filter-chip" data-filter="cloture">Clôturé</button>
       </div>
     </div>
     <div id="recordList"></div>
@@ -477,7 +479,7 @@
       </div>
       <div class="help-block">
         <h3>4. Ajouter des photos</h3>
-        <p>Dans chaque pièce, appuyez sur « + Photo » pour prendre une photo d'une dégradation. La date et l'heure sont enregistrées automatiquement avec chaque photo. Appuyez sur ✕ pour supprimer une photo.</p>
+        <p>Dans chaque pièce, appuyez sur « + Photo » pour prendre une photo d'une dégradation. La date et l'heure sont enregistrées automatiquement avec chaque photo. Appuyez sur ✕ pour supprimer une photo : une confirmation est demandée.</p>
       </div>
       <div class="help-block">
         <h3>5. Signaler une fenêtre abîmée</h3>
@@ -497,7 +499,7 @@
       </div>
       <div class="help-block">
         <h3>9. Retrouver un état des lieux</h3>
-        <p>Sur l'écran d'accueil, utilisez la barre de recherche (par nom, objet, numéro EDL ou date) ou les filtres (Tous / Entrée à faire / Sortie à faire / Avec points signalés) pour retrouver un dossier. Appuyez sur une fiche pour la rouvrir, ou sur ✕ pour la supprimer. La suppression d'un dossier contenant un document clôturé et signé demande le code administrateur.</p>
+        <p>Sur l'écran d'accueil, utilisez la barre de recherche (par nom, objet, numéro EDL ou date) ou les filtres (Tous / Entrée à faire / Sortie à faire / Avec points signalés / Litige / Clôturé) pour retrouver un dossier. Appuyez sur une fiche pour la rouvrir, ou sur ✕ pour la supprimer. La suppression d'un dossier contenant un document clôturé et signé demande le code administrateur.</p>
       </div>
       <div class="help-block">
         <h3>10. Gérer plusieurs salles</h3>
@@ -2463,6 +2465,8 @@ function renderList(){
     items = items.filter(m=>m.entreeDone && !m.sortieDone);
   } else if(listFilter==='problemes'){
     items = items.filter(m=>(m.nbProblemes||0)+(m.nbManquants||0)>0);
+  } else if(listFilter==='litige' || listFilter==='cloture'){
+    items = items.filter(m=>(m.statut||'attente')===listFilter);
   }
   if(listSearch.trim()){
     const q = listSearch.trim().toLowerCase();
@@ -2592,8 +2596,13 @@ function renderPhotos(room){
     });
   });
   el.querySelectorAll('[data-photo-idx]').forEach(btn=>{
-    btn.addEventListener('click', ()=>{
-      activePhase().photos[btn.dataset.photoRoom].splice(+btn.dataset.photoIdx, 1);
+    btn.addEventListener('click', async ()=>{
+      const liste = activePhase().photos[btn.dataset.photoRoom], photo = liste[+btn.dataset.photoIdx];
+      if(!photo || !(await showConfirm('Supprimer cette photo ?\n\nElle sera perdue définitivement.'))) return;
+      const pos = liste.indexOf(photo);
+      if(pos < 0) return;
+      liste.splice(pos, 1);
+      markDirty();
       renderPhotos(btn.dataset.photoRoom);
     });
   });
