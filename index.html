@@ -271,6 +271,10 @@
   .lock-error{color:var(--bad)!important;font-size:13px!important;min-height:18px;margin-bottom:12px!important;}
   .lock-or{color:var(--muted)!important;font-size:12.5px!important;margin:0 0 14px!important;}
   .lock-card .hidden{display:none;}
+  .maj-bandeau{display:flex;align-items:center;gap:12px;background:#E3F0E9;border:1px solid #B9DCC8;border-radius:12px;padding:12px 14px;margin-bottom:14px;font-size:13.5px;line-height:1.35;}
+  .maj-bandeau.hidden{display:none;}
+  .maj-bandeau span{flex:1;}
+  .maj-bandeau button{flex:none;min-height:44px;padding:0 14px;border:none;border-radius:10px;background:#1F7A45;color:#fff;font-weight:700;font-size:13.5px;cursor:pointer;}
   .nouv-overlay{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:800;display:flex;align-items:center;justify-content:center;padding:20px;padding-top:calc(20px + env(safe-area-inset-top));padding-bottom:calc(20px + env(safe-area-inset-bottom));}
   .nouv-overlay.hidden{display:none;}
   .nouv-card{background:#fff;border-radius:var(--radius);max-width:420px;width:100%;max-height:100%;display:flex;flex-direction:column;overflow:hidden;}
@@ -460,6 +464,10 @@
 
   <!-- ÉCRAN LISTE -->
   <div class="screen active" id="screen-list">
+    <div id="majBandeau" class="maj-bandeau hidden" role="status">
+      <span><b>Une nouvelle version est prête.</b> Votre code sera redemandé.</span>
+      <button type="button" id="majBtn">Mettre à jour</button>
+    </div>
     <div class="backup-reminder" id="backupReminder"></div>
     <div id="salleSelectRow" style="margin-bottom:14px;">
       <label for="salleSelect" style="display:block;font-size:12.5px;color:var(--muted);margin:0 0 5px;font-weight:600;">Salle</label>
@@ -557,6 +565,7 @@
       <div class="help-block">
         <h3>Dernières nouveautés</h3>
         <p>À chaque mise à jour importante, une fenêtre présente les nouveautés une seule fois.</p>
+        <p>Les mises à jour s'installent d'elles-mêmes à l'ouverture, avec une connexion internet. Si l'application est déjà ouverte, un bandeau vert les propose sur l'écran d'accueil : vos dossiers sont conservés.</p>
         <button type="button" class="btn-secondary" id="nouvRevoirBtn" style="width:100%;padding:12px;border-radius:10px;font-size:14px;font-weight:600;">Revoir les nouveautés</button>
       </div>
       <div class="help-block">
@@ -4641,7 +4650,8 @@ const NOUVEAUTES = {
     ['Partage en PDF', 'le document complet part en PDF, sans le code d\'accès ou d\'alarme.'],
     ['Clôture plus sûre', 'l\'application indique ce qui manque, et un document signé ne change plus.'],
     ['Filtres « Litige » et « Clôturé »', 'pour retrouver plus vite un dossier.'],
-    ['Suppression d\'une photo', 'une confirmation est maintenant demandée.']
+    ['Suppression d\'une photo', 'une confirmation est maintenant demandée.'],
+    ['Mises à jour automatiques', 'plus besoin de fermer et rouvrir l\'application.']
   ]
 };
 function ouvrirNouveautes(){
@@ -5029,8 +5039,41 @@ document.getElementById('configBiometricToggle').addEventListener('change', asyn
 });
 
 if ('serviceWorker' in navigator) {
+  // --- Mise à jour automatique ---
+  // À l'ouverture et au retour dans l'application, on demande au service worker si une nouvelle
+  // version a été publiée. Si le code n'a pas encore été tapé, la page se recharge aussitôt.
+  // Sinon un bandeau le propose sur l'écran d'accueil : une saisie n'est jamais interrompue.
+  const MAJ_INTERVALLE_MS = 10 * 60 * 1000;
+  let majDerniereVerif = 0, majPrete = false;
+  const majLire = () => { try { return Number(sessionStorage.getItem('edl_maj_auto')) || 0; } catch (e) { return Date.now(); } };
+  const majDemander = (sw) => new Promise((resolve) => {
+    const canal = new MessageChannel();
+    const fin = setTimeout(() => resolve(false), 20000);
+    canal.port1.onmessage = (e) => { clearTimeout(fin); resolve(!!(e.data && e.data.maj)); };
+    sw.postMessage({ type: 'verifier-maj' }, [canal.port2]);
+  });
+  const majVerifier = async () => {
+    const sw = navigator.serviceWorker.controller;
+    if (!sw || majPrete || navigator.onLine === false || Date.now() - majDerniereVerif < MAJ_INTERVALLE_MS) return;
+    majDerniereVerif = Date.now();
+    if (!(await majDemander(sw))) return;
+    majPrete = true;
+    const rienDeCommence = !encKey && !pendingResaLink
+      && !document.getElementById('lockInput').value && !document.getElementById('lockRecoveryInput').value;
+    // Un seul rechargement automatique par minute au plus, pour ne jamais tourner en boucle.
+    if (rienDeCommence && Date.now() - majLire() > 60000) {
+      try { sessionStorage.setItem('edl_maj_auto', String(Date.now())); } catch (e) {}
+      location.reload();
+      return;
+    }
+    document.getElementById('majBandeau').classList.remove('hidden');
+  };
+  document.getElementById('majBtn').addEventListener('click', () => location.reload());
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) majVerifier(); });
+  window.addEventListener('online', () => majVerifier());
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('./sw.js').catch(() => {});
+    navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).catch(() => {});
+    majVerifier();
   });
 }
 </script>
